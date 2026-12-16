@@ -92,6 +92,11 @@ func TestPreviewCreate_MatchesRealCreateCommandSequence(t *testing.T) {
 		if isAgentProbe(c[1:]) {
 			continue
 		}
+		// Reads aren't previewed: the NIC's current ACL, read before the
+		// policy is applied.
+		if len(c) > 3 && c[1] == "config" && c[2] == "device" && c[3] == "get" {
+			continue
+		}
 		// The config-set call recording the bootstrap script's real
 		// resulting UID isn't shown in preview either (see PreviewCreate's
 		// doc comment) — it only exists after actually running the

@@ -36,6 +36,13 @@ type fakeRunner struct {
 	// listJSON overrides the canned `incus list` response, for tests that
 	// need the instance to report devices (see ApplyMountPolicy).
 	listJSON string
+	// nicACLs is what `config device get <i> eth0 security.acls` reports:
+	// "" for an instance whose NIC has no ACL yet.
+	nicACLs string
+	// networkPolicyValue is the recorded policy, networkPolicyConfigKey.
+	networkPolicyValue string
+	// failOn, if set, makes Run fail every call it returns true for.
+	failOn func(args []string) bool
 	// pkgMgr is what detect-pkgmgr.sh reports back. "" means apt (the
 	// common case); "dnf"/"apk" select the other families; "none" makes
 	// the script report an empty value, as it does on an image with no
@@ -49,6 +56,9 @@ type fakeRunner struct {
 
 func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
 	f.calls = append(f.calls, append([]string{name}, args...))
+	if f.failOn != nil && f.failOn(args) {
+		return nil, []byte("Error: injected"), errors.New("exit status 1")
+	}
 	if isAgentProbe(args) && (f.agentFailAlways || f.agentFailCount > 0) {
 		if f.agentFailCount > 0 {
 			f.agentFailCount--
@@ -64,6 +74,9 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]by
 		// succeed against this fake.
 		return []byte(`[{"name":"demo","status":"Running"}]`), nil, nil
 	}
+	if len(args) >= 3 && args[0] == "config" && args[1] == "device" && args[2] == "get" {
+		return []byte(f.nicACLs), nil, nil
+	}
 	if len(args) >= 2 && args[0] == "config" && args[1] == "get" {
 		switch args[len(args)-1] {
 		case userConfigKey:
@@ -72,6 +85,8 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]by
 			return []byte(f.agentConfigValue), nil, nil
 		case agentInstalledConfigKey:
 			return []byte(f.agentInstalledValue), nil, nil
+		case networkPolicyConfigKey:
+			return []byte(f.networkPolicyValue), nil, nil
 		}
 	}
 	return []byte("[]"), nil, nil
@@ -165,8 +180,15 @@ func TestRealDispatch_MatchesPreview(t *testing.T) {
 		if err := p.Delete(ctx, "demo", true); err != nil {
 			t.Fatalf("Delete: %v", err)
 		}
-		want := append([]string{binary}, p.PreviewDelete("demo", true)[0].Args...)
-		assertLastCall(t, fr, want)
+		preview := p.PreviewDelete("demo", true)
+		if len(fr.calls) != len(preview) {
+			t.Fatalf("Delete ran %v, preview shows %v", fr.calls, preview)
+		}
+		for i, c := range preview {
+			if want := append([]string{binary}, c.Args...); !reflect.DeepEqual(fr.calls[i], want) {
+				t.Errorf("call %d = %v, want %v", i, fr.calls[i], want)
+			}
+		}
 	})
 
 	t.Run("Exec", func(t *testing.T) {

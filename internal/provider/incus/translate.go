@@ -440,6 +440,13 @@ func buildPortProxyDeviceArgs(instanceName, deviceName string, pp provider.PortP
 // this milestone.
 func networkACLCommands(instanceName string, policy provider.NetworkPolicy, resolvedAllowIPs map[string][]string) [][]string {
 	acl := aclName(instanceName)
+	cmds := aclRuleCommands(acl, policy, resolvedAllowIPs)
+	return append(cmds, []string{"config", "device", "override", instanceName, "eth0", "security.acls=" + acl})
+}
+
+// aclRuleCommands creates the ACL named acl and adds policy's rules to
+// it, without attaching it to anything.
+func aclRuleCommands(acl string, policy provider.NetworkPolicy, resolvedAllowIPs map[string][]string) [][]string {
 	var cmds [][]string
 
 	cmds = append(cmds, []string{"network", "acl", "create", acl})
@@ -510,8 +517,31 @@ func networkACLCommands(instanceName string, policy provider.NetworkPolicy, reso
 		}
 	}
 
-	cmds = append(cmds, []string{"config", "device", "override", instanceName, "eth0", "security.acls=" + acl})
 	return cmds
+}
+
+// altACLName is the second name an instance's ACL alternates with when
+// its policy is replaced: the new ACL is built in full under the name not
+// in use, then swapped onto the NIC, so the instance never runs with a
+// half-built ACL or none at all.
+func altACLName(instanceName string) string {
+	return aclName(instanceName) + "-b"
+}
+
+// networkPolicyConfigKey records the policy agentctl last applied, as
+// JSON, so `agentctl network` can change it (see AppliedNetworkPolicy).
+const networkPolicyConfigKey = "user.agentctl-network-policy"
+
+func buildGetNICACLArgs(instanceName string) []string {
+	return []string{"config", "device", "get", instanceName, "eth0", "security.acls"}
+}
+
+func buildSetNICACLArgs(instanceName, acl string) []string {
+	return []string{"config", "device", "set", instanceName, "eth0", "security.acls=" + acl}
+}
+
+func buildACLDeleteNamedArgs(acl string) []string {
+	return []string{"network", "acl", "delete", acl}
 }
 
 func joinPorts(ports []int) string {

@@ -2,6 +2,7 @@ package incus
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/apomonosi/sandboxing/internal/provider"
@@ -100,6 +101,9 @@ func (p *Provider) previewNetworkPolicy(name string, policy provider.NetworkPoli
 	for _, args := range networkACLCommands(name, policy, resolved) {
 		cmds = append(cmds, cmd(args))
 	}
+	if data, err := json.Marshal(policy); err == nil {
+		cmds = append(cmds, cmd(buildSetConfigArgs(name, networkPolicyConfigKey, string(data))))
+	}
 	return cmds
 }
 
@@ -112,7 +116,11 @@ func (p *Provider) PreviewStop(name string, opts provider.StopOptions) []provide
 }
 
 func (p *Provider) PreviewDelete(name string, force bool) []provider.Command {
-	return []provider.Command{cmd(buildDeleteArgs(name, force))}
+	return []provider.Command{
+		cmd(buildDeleteArgs(name, force)),
+		cmd(buildACLDeleteArgs(name)),
+		cmd(buildACLDeleteNamedArgs(altACLName(name))),
+	}
 }
 
 // PreviewExec and PreviewShell show only the terminal command — not the

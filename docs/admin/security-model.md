@@ -40,7 +40,8 @@ independently capability-gated concern (`ApplyNetworkPolicy` is its own
   - *Incus*: its ACLs (like any IP-based mechanism) can only match resolved
     IP addresses, not domain names. `agentctl` resolves each allowed domain
     at policy-apply time; if the target rotates IPs (common behind a CDN),
-    the rule goes stale until the policy is re-applied, and anything else
+    the rule goes stale until the policy is re-applied (`agentctl network
+    allow` with any change re-resolves them all), and anything else
     served from an allowlisted IP is reachable too.
   - *Lima*: egress goes through a per-instance filtering proxy (see
     [Lima's network enforcement](#lima-network-enforcement-host-side-without-an-acl-object)),
@@ -48,6 +49,15 @@ independently capability-gated concern (`ApplyNetworkPolicy` is its own
     connection time — no staleness, and `*.example.com` really covers every
     subdomain. The flip side: only clients that use the proxy get out at
     all.
+- **The allowlist can change after create, from the host only.**
+  `agentctl network allow|revoke` (see the
+  [CLI reference](../user/cli-reference.md#network)) widens or narrows a
+  sandbox's allowlist while it runs. It's a host command: nothing in the
+  guest can call it, and it can add nothing `create --allow` couldn't. On
+  Incus that also re-resolves every allowed domain, which is the way to
+  refresh a rule gone stale. Note that, as for `create`, no profile setting
+  limits what a user may allow: a profile sets the starting allowlist, not
+  a ceiling.
 - **DNS is the one egress outside the allowlist, and it differs by
   backend.** On Incus, DNS to any server on port 53 is allowed by default
   (narrowable or removable with a profile's `network.dns`). On Lima, the

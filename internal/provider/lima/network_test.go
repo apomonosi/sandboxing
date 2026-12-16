@@ -1204,3 +1204,27 @@ func TestDNSPolicy_RefusedOnLima(t *testing.T) {
 		})
 	}
 }
+
+// ApplyNetworkPolicy records what it applied, for `agentctl network` to
+// read back and change; an unrestricted instance has nothing to change.
+func TestAppliedNetworkPolicy_RoundTrip(t *testing.T) {
+	p, _ := newTestProvider(t, newFakeLima(), true)
+	ctx := context.Background()
+	if _, ok, err := p.AppliedNetworkPolicy(ctx, "demo"); ok || err != nil {
+		t.Fatalf("before any apply: %v, %v", ok, err)
+	}
+	want := provider.NetworkPolicy{DenyLAN: true, Allow: []provider.AllowRule{{Domain: "10.1.2.3", Ports: []int{8000}}}}
+	if err := p.ApplyNetworkPolicy(ctx, "demo", want); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := p.AppliedNetworkPolicy(ctx, "demo")
+	if err != nil || !ok || !reflect.DeepEqual(got, want) {
+		t.Errorf("AppliedNetworkPolicy = %+v, %v, %v; want %+v", got, ok, err, want)
+	}
+	if err := p.ApplyNetworkPolicy(ctx, "demo", provider.NetworkPolicy{Unrestricted: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := p.AppliedNetworkPolicy(ctx, "demo"); ok {
+		t.Error("an unrestricted instance still reports a policy to edit")
+	}
+}

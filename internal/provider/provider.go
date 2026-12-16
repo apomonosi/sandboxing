@@ -120,20 +120,20 @@ type InstanceSpec struct {
 // section (internal/provider does not import internal/profile, to keep the
 // dependency direction one-way: profile -> spec/cli -> provider).
 type NetworkPolicy struct {
-	DenyLAN bool
-	Allow   []AllowRule
-	Ports   []PortPublish
+	DenyLAN bool          `json:"denyLAN"`
+	Allow   []AllowRule   `json:"allow"`
+	Ports   []PortPublish `json:"ports"`
 	// DNS controls name-resolution egress, which is infrastructure rather
 	// than part of the domain allowlist: without it the allowlist cannot
 	// work at all, since the guest has to resolve a domain before it can
 	// reach the address the allowlist permits.
-	DNS DNSPolicy
+	DNS DNSPolicy `json:"dns"`
 	// Unrestricted skips network policy enforcement entirely — no ACL is
 	// created and none is attached, so the instance keeps the backend's
 	// own default connectivity. An explicit, visible escape hatch for
 	// debugging a sandbox that has locked itself out, in the same family
 	// as --root and --allow-lan; never the default.
-	Unrestricted bool
+	Unrestricted bool `json:"unrestricted"`
 }
 
 // DNSPolicy describes how much name-resolution egress a sandbox gets.
@@ -150,22 +150,22 @@ type NetworkPolicy struct {
 type DNSPolicy struct {
 	// Servers, when non-empty, restricts DNS egress to these addresses
 	// instead of allowing it to any destination.
-	Servers []string
+	Servers []string `json:"servers,omitempty"`
 	// Disabled removes DNS egress altogether. Only useful when every
 	// destination the sandbox needs is reached through a proxy that
 	// resolves on its behalf.
-	Disabled bool
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 type AllowRule struct {
-	Domain string
-	Ports  []int
+	Domain string `json:"domain"`
+	Ports  []int  `json:"ports,omitempty"`
 }
 
 type PortPublish struct {
-	HostPort  int
-	GuestPort int
-	Protocol  string // "tcp" (default) or "udp"
+	HostPort  int    `json:"hostPort"`
+	GuestPort int    `json:"guestPort"`
+	Protocol  string `json:"protocol"` // "tcp" (default) or "udp"
 }
 
 type ResourceLimits struct {
@@ -292,4 +292,17 @@ type LogOptions struct {
 	Exec    bool
 	Since   time.Time
 	Follow  bool
+}
+
+// NetworkPolicyRecorder is implemented by providers whose
+// ApplyNetworkPolicy also records the policy it applied, and can apply a
+// new one to an instance that already has one (running or not). That is
+// what `agentctl network allow/revoke` needs: the allowlist as entered
+// (domains, not the addresses Incus resolves them to), to change and
+// apply again.
+type NetworkPolicyRecorder interface {
+	// AppliedNetworkPolicy returns the policy last applied to the
+	// instance, and false if none was recorded: an instance created
+	// before agentctl recorded policies, or with --no-network-policy.
+	AppliedNetworkPolicy(ctx context.Context, name string) (NetworkPolicy, bool, error)
 }

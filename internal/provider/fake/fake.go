@@ -28,6 +28,7 @@ type Provider struct {
 	now            func() time.Time
 	agentRequested map[string]string
 	agentInstalled map[string]bool
+	networkPolicy  map[string]provider.NetworkPolicy
 }
 
 // New builds a fake Provider with a fully Supported capability table.
@@ -44,6 +45,7 @@ func New() *Provider {
 		now:            time.Now,
 		agentRequested: make(map[string]string),
 		agentInstalled: make(map[string]bool),
+		networkPolicy:  make(map[string]provider.NetworkPolicy),
 	}
 }
 
@@ -80,6 +82,9 @@ func (p *Provider) Create(ctx context.Context, spec provider.InstanceSpec) (*pro
 		Mounts:    append([]provider.Mount(nil), spec.Mounts...),
 	}
 	p.instances[spec.Name] = inst
+	if !spec.Overrides.Unrestricted {
+		p.networkPolicy[spec.Name] = spec.Overrides
+	}
 	cp := *inst
 	return &cp, nil
 }
@@ -129,6 +134,7 @@ func (p *Provider) Delete(ctx context.Context, name string, force bool) error {
 		return fmt.Errorf("instance %q is running, use --force to delete anyway", name)
 	}
 	delete(p.instances, name)
+	delete(p.networkPolicy, name)
 	delete(p.snapshots, name)
 	return nil
 }
@@ -228,11 +234,30 @@ func (p *Provider) SnapshotDelete(ctx context.Context, name, snapshotName string
 	return fmt.Errorf("snapshot %q not found for instance %q", snapshotName, name)
 }
 
+// ApplyNetworkPolicy records the policy, as the real backends do, for
+// AppliedNetworkPolicy to return; an unrestricted policy records none.
 func (p *Provider) ApplyNetworkPolicy(ctx context.Context, name string, policy provider.NetworkPolicy) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	_, err := p.lookup(name)
-	return err
+	if _, err := p.lookup(name); err != nil {
+		return err
+	}
+	if policy.Unrestricted {
+		delete(p.networkPolicy, name)
+	} else {
+		p.networkPolicy[name] = policy
+	}
+	return nil
+}
+
+func (p *Provider) AppliedNetworkPolicy(ctx context.Context, name string) (provider.NetworkPolicy, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, err := p.lookup(name); err != nil {
+		return provider.NetworkPolicy{}, false, err
+	}
+	pol, ok := p.networkPolicy[name]
+	return pol, ok, nil
 }
 
 // ApplyMountPolicy records the mount set on the instance, so tests can

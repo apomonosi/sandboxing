@@ -8,6 +8,7 @@ package lima
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -323,7 +324,7 @@ func (p *Provider) ApplyNetworkPolicy(ctx context.Context, name string, policy p
 		if !p.confine {
 			return nil // nothing is enforced here to begin with
 		}
-		if err := updateInstanceState(name, func(st *instanceState) { st.Unrestricted = true }); err != nil {
+		if err := updateInstanceState(name, func(st *instanceState) { st.Unrestricted = true; st.NetworkPolicy = "" }); err != nil {
 			return err
 		}
 		if paths, err := egressPathsFor(name); err == nil {
@@ -349,7 +350,34 @@ func (p *Provider) ApplyNetworkPolicy(ctx context.Context, name string, policy p
 	if err != nil {
 		return err
 	}
-	return egress.WritePolicy(paths.Policy, toEgressPolicy(policy))
+	if err := egress.WritePolicy(paths.Policy, toEgressPolicy(policy)); err != nil {
+		return err
+	}
+	data, err := json.Marshal(policy)
+	if err != nil {
+		return err
+	}
+	return updateInstanceState(name, func(st *instanceState) { st.NetworkPolicy = string(data) })
+}
+
+// AppliedNetworkPolicy reads back the policy ApplyNetworkPolicy recorded.
+// The egress proxy re-reads its policy file whenever it changes, so a new
+// policy applied to a running instance takes effect from its next
+// connection.
+func (p *Provider) AppliedNetworkPolicy(ctx context.Context, name string) (provider.NetworkPolicy, bool, error) {
+	s, err := loadState()
+	if err != nil {
+		return provider.NetworkPolicy{}, false, err
+	}
+	st := s.Instances[name]
+	if st.Unrestricted || st.NetworkPolicy == "" {
+		return provider.NetworkPolicy{}, false, nil
+	}
+	var policy provider.NetworkPolicy
+	if err := json.Unmarshal([]byte(st.NetworkPolicy), &policy); err != nil {
+		return provider.NetworkPolicy{}, false, fmt.Errorf("reading the recorded network policy: %w", err)
+	}
+	return policy, true, nil
 }
 
 // ApplyMountPolicy rewrites the instance's mount set via `limactl edit`,

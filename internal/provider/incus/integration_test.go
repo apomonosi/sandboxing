@@ -294,3 +294,75 @@ func TestIntegration_DenyLANStillBlocksWithoutRejectRules(t *testing.T) {
 		t.Error("expected the LAN request to fail under deny-lan, but curl reported success")
 	}
 }
+
+// TestIntegration_ReapplyNetworkPolicy_Live checks what `agentctl network
+// allow/revoke` relies on: a new policy applied to a running instance
+// takes effect without a restart, by swapping the NIC to a freshly built
+// ACL, and the old ACL is gone afterwards.
+func TestIntegration_ReapplyNetworkPolicy_Live(t *testing.T) {
+	skipUnlessIntegration(t)
+
+	p := NewWithRunner(provider.ExecRunner{}).(*Provider)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	name := "agentctl-it-reapply"
+	t.Cleanup(func() { _ = p.Delete(context.Background(), name, true) })
+
+	if _, err := p.Create(ctx, provider.InstanceSpec{
+		Name:      name,
+		Image:     "images:alpine/edge",
+		Overrides: provider.NetworkPolicy{DenyLAN: true},
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := p.Start(ctx, name); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	reach := func() bool {
+		code, err := p.Exec(ctx, name, provider.ExecOptions{
+			Command: []string{"sh", "-c", "wget -q -T 5 -O /dev/null http://example.com/"},
+			TTY:     provider.TTYDisable,
+		})
+		if err != nil {
+			t.Fatalf("Exec(wget): %v", err)
+		}
+		return code == 0
+	}
+	if reach() {
+		t.Fatal("example.com is reachable before it was allowed")
+	}
+
+	allowed := provider.NetworkPolicy{DenyLAN: true, Allow: []provider.AllowRule{{Domain: "example.com", Ports: []int{80}}}}
+	if err := p.ApplyNetworkPolicy(ctx, name, allowed); err != nil {
+		t.Fatalf("re-apply with example.com allowed: %v", err)
+	}
+	if !reach() {
+		t.Error("example.com isn't reachable after it was allowed on the running instance")
+	}
+	got, ok, err := p.AppliedNetworkPolicy(ctx, name)
+	if err != nil || !ok || len(got.Allow) != 1 || got.Allow[0].Domain != "example.com" {
+		t.Errorf("AppliedNetworkPolicy = %+v, %v, %v", got, ok, err)
+	}
+
+	if err := p.ApplyNetworkPolicy(ctx, name, provider.NetworkPolicy{DenyLAN: true}); err != nil {
+		t.Fatalf("re-apply without it: %v", err)
+	}
+	if reach() {
+		t.Error("example.com is still reachable after it was revoked")
+	}
+
+	out, _, err := p.run(ctx, "network", "acl", "list", "--format", "csv")
+	if err != nil {
+		t.Fatalf("acl list: %v", err)
+	}
+	var ours []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(line, aclName(name)) {
+			ours = append(ours, strings.SplitN(line, ",", 2)[0])
+		}
+	}
+	if len(ours) != 1 {
+		t.Errorf("ACLs for %s after two swaps = %v, want exactly one", name, ours)
+	}
+}

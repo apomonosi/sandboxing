@@ -95,10 +95,38 @@ review, nothing writable), `live` (at least one writable mount) or
 
 Prints agentctl's version. With `--output json`, also `jsonSchema`: the
 version of every `--output json` document taken together (`list`,
-`status`, `create --plan`, `changes list`). It goes up only when a field
+`status`, `create --plan`, `changes list`, `network`). It goes up only when a field
 changes meaning or is removed; new fields don't change it. The VS Code
 extension refuses to work with an agentctl whose `jsonSchema` it doesn't
 know.
+
+## Network
+
+### `agentctl network show <name>` / `network allow <name> [<entry>...]` / `network revoke <name> [<entry>...]`
+
+See and change which hosts a sandbox may reach after it was created.
+`allow` takes the same entries as `create --allow` (`host`, `host:443`, an
+IP address with ports, an `http(s)://` URL), plus `--allow-file`,
+`--allow-preset` and `--lan`. `revoke` removes entries: one with ports
+removes exactly that rule, one without removes every rule for that host,
+`--allow-preset` removes a preset's hosts and `--lan` blocks the local
+network again.
+
+```bash
+agentctl network allow demo 10.1.2.3:8000 --allow-preset=apt --allow-preset=pypi
+```
+
+The change applies to a running sandbox from its next connection, with
+nothing restarted: on Incus a new ACL is built in full and swapped onto
+the instance's NIC before the old one is deleted, so the sandbox is never
+without one; on Lima the egress proxy reads its new policy file. Only the
+allowlist and LAN access change; published ports and DNS stay as created.
+A sandbox created with `--no-network-policy`, or by an agentctl from
+before this command existed, has no recorded policy to change: recreate
+it. Under `--output json` each subcommand prints the sandbox's policy
+(`schemaVersion`, `denyLAN`, `allow`, `ports`) and, for `allow` and
+`revoke`, `added` or `removed`. `--preview` shows the result without
+applying it.
 
 ## Interactive access
 
