@@ -9,6 +9,7 @@ package provider
 import (
 	"context"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -158,8 +159,19 @@ type DNSPolicy struct {
 }
 
 type AllowRule struct {
-	Domain string
-	Ports  []int
+	Domain string `json:"domain"`
+	Ports  []int  `json:"ports,omitempty"`
+	// LAN lets an exact hostname with Ports reach the LAN address it
+	// resolves to under deny-LAN, on those ports only (see
+	// profile.AllowRule.LAN). Backends ignore it on a wildcard or a rule
+	// without ports.
+	LAN bool `json:"lan,omitempty"`
+}
+
+// OpensLAN reports whether r may reach a private (not link-local) address
+// under deny-LAN on its ports: an exact hostname marked LAN, with ports.
+func (r AllowRule) OpensLAN() bool {
+	return r.LAN && len(r.Ports) > 0 && !strings.HasPrefix(r.Domain, "*.")
 }
 
 type PortPublish struct {

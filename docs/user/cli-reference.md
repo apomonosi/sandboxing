@@ -41,6 +41,7 @@ Creates an instance without starting it.
 | `--allow-preset <name>` | Allow a built-in group of hosts: package sources and git hosts (`apt`, `apk`, `pypi`, `npm`, `github`, `gitlab`) or a coding agent's (`claude`, `codex`, `cursor`, `gemini`, `opencode`, `pi`, the same hosts `--agent` allows). Repeatable or comma-separated — see [Allowing package sources and git hosts](profiles-and-policies.md#allowing-package-sources-and-git-hosts) |
 | `--allow-file <path>` | Add the entries of an [allow file](profiles-and-policies.md#allow-files), one `--allow` entry per line (repeatable) |
 | `--deny-lan` / `--allow-lan` | Block (default) or allow LAN egress |
+| `--allow-lan-host <host:port>` | Let one server on your local network be reached by name: the LAN address the name resolves to is reachable on those ports while the rest of the LAN stays blocked. Ports required, no wildcards. Repeatable — see [Egress allowlist](profiles-and-policies.md#egress-allowlist) |
 | `--no-network-policy` | Apply no network ACL at all (unrestricted egress) — an explicit, loudly-warned escape hatch for debugging a sandbox that has locked itself out; see [Troubleshooting](troubleshooting.md#nothing-in-the-sandbox-can-reach-the-network--curl-fails-during-an-agent-install) |
 | `--port <host:guest[/proto]>` | Publish a port (repeatable) |
 | `--mount <hostPath[:guestPath][:w\|:ro]>` | Expose a host directory, read-only unless `:w` (repeatable) |

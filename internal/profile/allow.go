@@ -232,7 +232,22 @@ func ReadAllowFile(path string) ([]AllowRule, error) {
 // errors here instead. It returns the accepted private literals as
 // host:ports entries, once each, for the caller to announce. Without
 // deny-LAN it returns nothing.
+//
+// A rule marked LAN (see AllowRule.LAN) must be an exact hostname or IP
+// address with ports, with or without deny-LAN; under deny-LAN, a marked
+// hostname is returned too, as name:ports.
 func CheckLANLiterals(rules []AllowRule, denyLAN bool) ([]string, error) {
+	for _, r := range rules {
+		if !r.LAN {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(r.Domain, "*."):
+			return nil, fmt.Errorf("LAN entry %q is a wildcard: name the one host on your network (e.g. llm.example.internal:443); a wildcard would open the LAN to every name under the domain", r.Domain)
+		case len(r.Ports) == 0:
+			return nil, fmt.Errorf("LAN entry %q has no ports: list the port(s) you need (e.g. %s:443); a LAN host is reachable only on listed ports", r.Domain, r.Domain)
+		}
+	}
 	if !denyLAN {
 		return nil, nil
 	}
@@ -241,6 +256,13 @@ func CheckLANLiterals(rules []AllowRule, denyLAN bool) ([]string, error) {
 	for _, r := range rules {
 		ip := net.ParseIP(strings.Trim(r.Domain, "[]"))
 		if ip == nil {
+			if r.LAN {
+				entry := r.Domain + ":" + joinIntPorts(r.Ports)
+				if !seen[entry] {
+					seen[entry] = true
+					entries = append(entries, entry)
+				}
+			}
 			continue
 		}
 		switch {
@@ -308,4 +330,12 @@ func (n *NetworkPolicy) ExpandAllowFile(baseDir string) error {
 	n.Allow = append(n.Allow, rules...)
 	n.AllowFile = ""
 	return nil
+}
+
+func joinIntPorts(ports []int) string {
+	ps := make([]string, len(ports))
+	for i, p := range ports {
+		ps[i] = strconv.Itoa(p)
+	}
+	return strings.Join(ps, ",")
 }

@@ -53,8 +53,9 @@ func isPrivateAddr(addr string) bool {
 // the Incus side of the egress proxy's blockedReason/permitsLiteral pair
 // (internal/egress), so both backends agree: a public address is fine; a
 // private one (RFC 1918, RFC 4193) only when the rule itself is that IP
-// literal with its ports listed; link-local, loopback and unspecified
-// never — link-local is where cloud metadata services live.
+// literal with its ports listed, or an exact hostname marked LAN with its
+// ports listed (provider.AllowRule.OpensLAN); link-local, loopback and
+// unspecified never — link-local is where cloud metadata services live.
 func denyLANDropReason(rule provider.AllowRule, addr string) string {
 	if !isPrivateAddr(addr) {
 		return ""
@@ -68,7 +69,12 @@ func denyLANDropReason(rule provider.AllowRule, addr string) string {
 	case !ip.IsPrivate():
 		return "loopback or unspecified address"
 	}
+	if rule.OpensLAN() && net.ParseIP(strings.Trim(rule.Domain, "[]")) == nil {
+		return ""
+	}
 	switch literal := net.ParseIP(strings.Trim(rule.Domain, "[]")); {
+	case literal == nil && rule.LAN:
+		return "a LAN-marked hostname needs its ports listed, and can't be a wildcard"
 	case literal == nil || !literal.Equal(ip):
 		return "domain resolves to a LAN address, refused because deny-LAN is on"
 	case len(rule.Ports) == 0:

@@ -24,6 +24,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -94,6 +95,10 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		return err
 	}
 	defer release()
+	// Says which policy format this proxy reads, so agentctl knows to
+	// restart it before writing a policy it can't (see RunningFormat). A
+	// failure only costs an unneeded restart later.
+	_ = writeFormat(opts.PIDFile, os.Getpid())
 
 	ln, err := net.Listen("tcp", opts.Listen)
 	if err != nil {

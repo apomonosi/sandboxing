@@ -137,6 +137,8 @@ func newProxyFixture(t *testing.T, pol *Policy) *proxyFixture {
 			"lan.example":     {"10.0.0.5", "203.0.113.10"},
 			"onlylan.example": {"192.168.1.20"},
 			"lanhost.example": {"10.20.30.40"},
+			"sub.lan.example": {"10.20.30.40"},
+			"meta.example":    {"169.254.169.254"},
 			"loop.example":    {"127.0.0.1"},
 			"localhost":       {"127.0.0.1", "::1"},
 			"down.example":    {"203.0.113.99"},
@@ -323,6 +325,52 @@ func TestProxy_DenyLAN_ExplicitLANLiteral(t *testing.T) {
 		{"10.20.30.40:22", "not in the allowlist"},
 		{"lanhost.example:8080", "10.20.30.40 is a LAN or link-local address, refused because deny-LAN is on"},
 		{"169.254.169.254:80", "169.254.169.254 is a link-local address, refused under deny-LAN even when listed"},
+	}
+	for _, tc := range cases {
+		resp, _, _ := f.connect(t, tc.target)
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("CONNECT %s: status = %d, want 403", tc.target, resp.StatusCode)
+		}
+		if !strings.Contains(string(body), tc.wantReason) {
+			t.Errorf("CONNECT %s: body %q, want it to contain %q", tc.target, body, tc.wantReason)
+		}
+	}
+	if got := f.net.dialedAddrs(); len(got) != 1 || got[0] != "10.20.30.40:8080" {
+		t.Errorf("dialed %v, want only 10.20.30.40:8080", got)
+	}
+}
+
+// TestProxy_DenyLAN_LANName: under deny-LAN, an exact hostname marked LAN
+// with ports reaches the private address it resolves to on those ports.
+// The same name on another port, a LAN-marked wildcard, a LAN-marked rule
+// without ports, and a LAN-marked name resolving to link-local all stay
+// refused.
+func TestProxy_DenyLAN_LANName(t *testing.T) {
+	f := newProxyFixture(t, allowPolicy(true,
+		AllowRule{Domain: "lanhost.example", Ports: []int{8080}, LAN: true},
+		AllowRule{Domain: "*.lan.example", Ports: []int{8080}, LAN: true},
+		AllowRule{Domain: "onlylan.example", LAN: true},
+		AllowRule{Domain: "meta.example", Ports: []int{80}, LAN: true},
+	))
+
+	resp, c, br := f.connect(t, "lanhost.example:8080")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("LAN-marked name: status = %d, want 200", resp.StatusCode)
+	}
+	fmt.Fprint(c, "ping\n")
+	if line, err := br.ReadString('\n'); err != nil || line != "ping\n" {
+		t.Fatalf("echo through tunnel = %q, %v; want \"ping\\n\"", line, err)
+	}
+
+	cases := []struct {
+		target, wantReason string
+	}{
+		{"lanhost.example:22", "not in the allowlist"},
+		{"10.20.30.40:8080", "not in the allowlist"},
+		{"sub.lan.example:8080", "10.20.30.40 is a LAN or link-local address, refused because deny-LAN is on"},
+		{"onlylan.example:443", "192.168.1.20 is a LAN or link-local address, refused because deny-LAN is on"},
+		{"meta.example:80", "169.254.169.254 is a link-local address, refused under deny-LAN even when listed"},
 	}
 	for _, tc := range cases {
 		resp, _, _ := f.connect(t, tc.target)

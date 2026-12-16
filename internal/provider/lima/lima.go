@@ -341,7 +341,10 @@ func (p *Provider) ApplyNetworkPolicy(ctx context.Context, name string, policy p
 	if err != nil {
 		return err
 	}
-	return egress.WritePolicy(paths.Policy, toEgressPolicy(policy))
+	if err := egress.WritePolicy(paths.Policy, toEgressPolicy(policy)); err != nil {
+		return err
+	}
+	return p.restartStaleProxy(ctx, name, paths)
 }
 
 // ApplyMountPolicy rewrites the instance's mount set via `limactl edit`,

@@ -127,7 +127,7 @@ func checkDNSPolicy(dns provider.DNSPolicy) error {
 func toEgressPolicy(np provider.NetworkPolicy) egress.Policy {
 	pol := egress.Policy{DenyLAN: np.DenyLAN, Allow: make([]egress.AllowRule, len(np.Allow))}
 	for i, r := range np.Allow {
-		pol.Allow[i] = egress.AllowRule{Domain: r.Domain, Ports: append([]int(nil), r.Ports...)}
+		pol.Allow[i] = egress.AllowRule{Domain: r.Domain, Ports: append([]int(nil), r.Ports...), LAN: r.LAN}
 	}
 	return pol
 }
@@ -137,6 +137,9 @@ func toEgressPolicy(np provider.NetworkPolicy) egress.Policy {
 // substitute a recorder.
 type egressProxy interface {
 	Running(paths egressPaths) (bool, error)
+	// Format reports whether the proxy runs and which policy format it
+	// reads (egress.RunningFormat).
+	Format(paths egressPaths) (running bool, format int, err error)
 	Start(ctx context.Context, c provider.Command, paths egressPaths, port int) error
 	Stop(ctx context.Context, paths egressPaths) error
 }
@@ -145,6 +148,10 @@ type processEgressProxy struct{}
 
 func (processEgressProxy) Running(paths egressPaths) (bool, error) {
 	return egress.Running(paths.PIDFile)
+}
+
+func (processEgressProxy) Format(paths egressPaths) (bool, int, error) {
+	return egress.RunningFormat(paths.PIDFile)
 }
 
 func (processEgressProxy) Start(_ context.Context, c provider.Command, paths egressPaths, port int) error {
@@ -627,7 +634,10 @@ func (p *Provider) resumeConfined(ctx context.Context, name string, j limaInstan
 		return err
 	}
 	if up, err := p.proxy.Running(paths); err != nil || up {
-		return err
+		if err != nil {
+			return err
+		}
+		return p.restartStaleProxy(ctx, name, paths)
 	}
 	// The guest's proxy settings and the sandbox profile both point at the
 	// recorded port, so the proxy has to come back on exactly that one.
@@ -638,6 +648,42 @@ func (p *Provider) resumeConfined(ctx context.Context, name string, j limaInstan
 	if err := p.proxy.Start(ctx, proxyCommand(agentctl, paths, st.EgressProxyPort), paths, st.EgressProxyPort); err != nil {
 		return fmt.Errorf("restarting %q's egress proxy: %w", name, err)
 	}
+	return nil
+}
+
+// restartStaleProxy restarts name's running egress proxy when an older
+// agentctl started it and it can't read the policy file now in force: it
+// would deny everything, failing closed. The restart closes the
+// connections the old proxy had open, so a proxy that can read the
+// policy is left alone.
+func (p *Provider) restartStaleProxy(ctx context.Context, name string, paths egressPaths) error {
+	need := 1
+	if pol, err := egress.LoadPolicy(paths.Policy); err == nil {
+		need = pol.Format()
+	}
+	running, format, err := p.proxy.Format(paths)
+	if err != nil || !running || format >= need {
+		return err
+	}
+	s, err := loadState()
+	if err != nil {
+		return err
+	}
+	port := s.Instances[name].EgressProxyPort
+	if port == 0 {
+		return fmt.Errorf("%q's egress proxy was started by an older agentctl and can't read its new policy, and no proxy port is recorded to restart it on: run `agentctl stop %s` and `agentctl start %s`", name, name, name)
+	}
+	agentctl, err := p.agentctlPath()
+	if err != nil {
+		return fmt.Errorf("locating the agentctl binary to run the egress proxy: %w", err)
+	}
+	if err := p.proxy.Stop(ctx, paths); err != nil {
+		return fmt.Errorf("stopping %q's outdated egress proxy: %w", name, err)
+	}
+	if err := p.proxy.Start(ctx, proxyCommand(agentctl, paths, port), paths, port); err != nil {
+		return fmt.Errorf("restarting %q's egress proxy: %w", name, err)
+	}
+	fmt.Fprintf(os.Stderr, "agentctl: lima: restarted %s's egress proxy: an older agentctl started it, and it couldn't read the new policy (it was denying all egress); connections it had open were closed\n", name)
 	return nil
 }
 
