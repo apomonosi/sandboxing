@@ -23,7 +23,11 @@ func newStatusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return RenderInstance(cmd.OutOrStdout(), inst, jsonOutput(cmd))
+			if err := RenderInstance(cmd.OutOrStdout(), inst, jsonOutput(cmd)); err != nil {
+				return err
+			}
+			renderGitWarnings(cmd.OutOrStdout(), cmd.ErrOrStderr(), inst.Mounts, jsonOutput(cmd))
+			return nil
 		},
 	}
 }

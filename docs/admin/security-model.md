@@ -126,6 +126,36 @@ rather than assumed. Second, mounts are **sticky** across boots, so a bare
 `agentctl start` re-exposes whatever was last applied; that is why `start` and
 `status` always print the active mount set.
 
+### Writable mounts and host tools
+
+A writable mount doesn't only let the sandbox *change* your files: it lets
+it plant files that your own tools on the host will run, with your
+privileges and outside the VM. The agent doesn't need to attack the VM
+boundary; it waits for you, or a tool acting for you, to use the
+directory. In a project directory that means, among others:
+
+- **git configuration and hooks.** `.git/config` can name commands git
+  runs as a side effect of ordinary use: `core.fsmonitor` on every
+  `git status`, `core.hooksPath` and `.git/hooks/*` on commit and checkout,
+  `filter.*` drivers on checkout, `diff.*.textconv`, `core.pager`,
+  `core.sshCommand`, `!`-aliases and `credential.helper`. Editors run
+  `git status` on their own when a folder is open; VS Code does so in any
+  folder you've marked trusted (CVE-2021-43891 is why it waits for that).
+- **editor and workspace settings.** `.vscode/settings.json` (`git.path`,
+  terminal and interpreter paths), `.vscode/tasks.json` with
+  `runOn: folderOpen`, `*.code-workspace`, `.devcontainer/`.
+- **files people run without reading.** `.envrc` under direnv, `Makefile`,
+  `package.json` scripts, pre-commit configuration, test fixtures.
+
+`agentctl start` and `status` check each writable mount, and each
+directory directly inside it, for git configuration and hooks that run
+commands, and warn about what they find. It's a warning, not a refusal
+(an fsmonitor daemon or a filter driver can be legitimate), and it covers
+git only: nothing can enumerate every file some tool might execute. So
+treat a writable mount as access to your host account, open what comes
+back out of it in an untrusted (restricted mode) editor window, and
+prefer read-only mounts when the agent only needs to read.
+
 ## Non-root by default inside the guest
 
 `shell`/`exec` run as a provisioned non-root user by default, not root — see

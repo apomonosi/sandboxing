@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/apomonosi/sandboxing/internal/gitcheck"
 	"github.com/apomonosi/sandboxing/internal/profile"
 	"github.com/apomonosi/sandboxing/internal/provider"
 )
@@ -142,6 +143,40 @@ func renderMounts(w io.Writer, mounts []provider.Mount, jsonOutput bool) {
 		}
 		fmt.Fprintf(w, "  %s -> %s (%s)\n", m.HostPath, m.GuestPath, access)
 	}
+}
+
+// renderGitWarnings warns about git configuration in a writable mount
+// that would make host git run a command (see internal/gitcheck): the
+// sandbox can write it, and the host runs it the next time git does,
+// often without the user typing anything (editors run `git status` on
+// their own). Read-only mounts aren't checked, since the sandbox can't
+// have written them.
+//
+// It's a warning, never a refusal: a repository can legitimately use
+// some of these (an fsmonitor daemon, a filter driver), and it's
+// reported every time so the user sees a new entry the moment it
+// appears. Under --output json it goes to errW, so stdout stays a valid
+// JSON document but the warning isn't lost.
+func renderGitWarnings(w, errW io.Writer, mounts []provider.Mount, jsonOutput bool) {
+	var findings []gitcheck.Finding
+	for _, m := range mounts {
+		if m.Writable {
+			findings = append(findings, gitcheck.Scan(m.HostPath)...)
+		}
+	}
+	if len(findings) == 0 {
+		return
+	}
+	out := w
+	if jsonOutput {
+		out = errW
+	}
+	fmt.Fprintln(out, "agentctl: WARNING a writable mount has git configuration that makes host git run commands.")
+	fmt.Fprintln(out, "  The sandbox can write these; host git (and editors that run it for you) will run them:")
+	for _, f := range findings {
+		fmt.Fprintf(out, "  %s\n", f)
+	}
+	fmt.Fprintln(out, "  Remove any you didn't add yourself. See docs/admin/security-model.md#writable-mounts-and-host-tools.")
 }
 
 // renderConfinement prints what the backend's start-time network

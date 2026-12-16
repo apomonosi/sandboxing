@@ -222,6 +222,18 @@ defaults to the host path; omit the suffix and the mount is read-only. This
 mirrors Lima's own `--mount`, `--mount-only`, `--mount-none` and
 `--mount-writable` flags.
 
+!!! warning "A writable project is a way back onto your host"
+    Anything the sandbox writes into a writable mount, your own tools on
+    the host will later read and run. In a git repository that includes
+    `.git/config` and hooks: a `core.fsmonitor` entry runs a command on the
+    next `git status`, and editors such as VS Code run that for you. Editor
+    settings (`.vscode/`), `.envrc`, build scripts and package scripts work
+    the same way. Mount a project writable only when you mean to give the
+    agent that reach. `agentctl start` and `status` warn when a writable
+    mount's git configuration names a command to run, but that check
+    covers git only. See
+    [Security & Threat Model](../admin/security-model.md#writable-mounts-and-host-tools).
+
 ### One sandbox, many projects
 
 Mounts apply per boot, so a single sandbox can be rebound to a different
