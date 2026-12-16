@@ -34,6 +34,9 @@ type planNetwork struct {
 	DenyLAN      bool              `json:"denyLAN"`
 	Allow        []planRule        `json:"allow"`
 	Ports        []planPortPublish `json:"ports"`
+	// LANNames are allowed names deny-LAN will refuse: they resolve only
+	// into the LAN, and their rule isn't marked to reach it.
+	LANNames []lanName `json:"lanNames,omitempty"`
 }
 
 // planRule is one allowlist entry and where it came from: "agent:<name>"
@@ -153,6 +156,7 @@ func renderCreatePlan(w io.Writer, pl createPlan, json bool) error {
 		}
 	}
 	if !pl.Network.Unrestricted {
+		warnLANNames(w, pl.Network.LANNames, "create with")
 		if pl.Network.DenyLAN {
 			fmt.Fprintln(w, "LAN: blocked")
 		} else {

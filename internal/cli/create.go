@@ -207,9 +207,16 @@ func newCreateCmd() *cobra.Command {
 				instSpec.DefaultUser = agentName
 			}
 
-			if plan, _ := cmd.Flags().GetBool("plan"); plan {
-				return renderCreatePlan(w, buildCreatePlan(name, providerName, resolvedImage, profileNames, agentSpec, policy, instSpec.Mounts, instSpec.Packages, unrestricted), jsonOutput(cmd))
+			var lanNames []lanName
+			if !unrestricted && !previewRequested(cmd) {
+				lanNames = findLANNames(cmd.Context(), policy.Network.ToProviderNetworkPolicy().Allow, policy.Network.DenyLAN)
 			}
+			if plan, _ := cmd.Flags().GetBool("plan"); plan {
+				pl := buildCreatePlan(name, providerName, resolvedImage, profileNames, agentSpec, policy, instSpec.Mounts, instSpec.Packages, unrestricted)
+				pl.Network.LANNames = lanNames
+				return renderCreatePlan(w, pl, jsonOutput(cmd))
+			}
+			warnLANNames(cmd.ErrOrStderr(), lanNames, "run agentctl network allow "+name)
 
 			if handled, err := tryPreview(cmd, providerName, p, func(pv provider.CommandPreviewer) []provider.Command {
 				return pv.PreviewCreate(instSpec)

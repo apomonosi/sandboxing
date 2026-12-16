@@ -21,8 +21,11 @@ type networkDoc struct {
 	DenyLAN       bool              `json:"denyLAN"`
 	Allow         []networkRule     `json:"allow"`
 	Ports         []planPortPublish `json:"ports"`
-	Added         []networkRule     `json:"added,omitempty"`
-	Removed       []networkRule     `json:"removed,omitempty"`
+	// LANNames are allowed names deny-LAN refuses: they resolve only into
+	// the LAN, and their rule isn't marked to reach it.
+	LANNames []lanName     `json:"lanNames,omitempty"`
+	Added    []networkRule `json:"added,omitempty"`
+	Removed  []networkRule `json:"removed,omitempty"`
 	// Applied is false under --preview: the policy shown is what would be
 	// applied.
 	Applied bool `json:"applied"`
@@ -88,6 +91,7 @@ func renderNetworkDoc(w io.Writer, d networkDoc, json bool) error {
 			fmt.Fprintf(w, "  %s\n", ruleString(r))
 		}
 	}
+	warnLANNames(w, d.LANNames, "run agentctl network allow "+d.Name)
 	if d.DenyLAN {
 		fmt.Fprintln(w, "LAN: blocked")
 	} else {
@@ -173,6 +177,7 @@ func applyNetworkChange(cmd *cobra.Command, name string, rec provider.Provider, 
 		fmt.Fprintln(w, "agentctl: WARNING --lan: the sandbox can now reach every address on your local network, on every port.")
 	}
 	d := newNetworkDoc(name, after, !preview)
+	d.LANNames = findLANNames(cmd.Context(), after.Allow, after.DenyLAN)
 	d.Added, d.Removed = toNetworkRules(added), toNetworkRules(removed)
 	return renderNetworkDoc(w, d, jsonOutput(cmd))
 }
@@ -205,7 +210,9 @@ DNS stay as they were created.`,
 			if err != nil {
 				return err
 			}
-			return renderNetworkDoc(cmd.OutOrStdout(), newNetworkDoc(args[0], pol, true), jsonOutput(cmd))
+			d := newNetworkDoc(args[0], pol, true)
+			d.LANNames = findLANNames(cmd.Context(), pol.Allow, pol.DenyLAN)
+			return renderNetworkDoc(cmd.OutOrStdout(), d, jsonOutput(cmd))
 		},
 	}
 
