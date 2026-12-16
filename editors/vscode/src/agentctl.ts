@@ -1,0 +1,265 @@
+// The agentctl client: every call is an argv passed to execFile, never a
+// shell command line, and every positional argument that came from a
+// sandbox (a task name, a file path) goes after "--", so a file the agent
+// named "--allow-protected" stays a file name. Nothing here imports
+// vscode, so it runs under plain Node in the unit tests.
+
+import { execFile } from "node:child_process";
+import {
+  ChangesListing,
+  CreatePlan,
+  Instance,
+  VersionInfo,
+  parseChangesListing,
+  parseCreatePlan,
+  parseInstance,
+  parseInstances,
+  parseVersion,
+} from "./types";
+
+/** The agentctl --output json schema this extension reads. */
+export const SUPPORTED_JSON_SCHEMA = 1;
+
+export interface AgentctlOptions {
+  /** The binary: a name on PATH or an absolute path. */
+  bin: string;
+  /** Passed as --provider when set. */
+  provider?: string;
+  /** Kill a call that runs longer than this. Default 10 minutes. */
+  timeoutMs?: number;
+}
+
+export class AgentctlError extends Error {
+  constructor(
+    message: string,
+    readonly args: readonly string[],
+    readonly code: number | null,
+    readonly stderr: string,
+  ) {
+    super(message);
+    this.name = "AgentctlError";
+  }
+}
+
+export interface RunResult {
+  stdout: string;
+  stderr: string;
+}
+
+/** Where `changes show` reads a file from. */
+export type ShowFrom = "base" | "tip" | "worktree";
+
+export interface CreateRequest {
+  name: string;
+  image: string;
+  /** The project directory on the host. */
+  project?: string;
+  /** review: project mounted read-only for review; live: writable; isolated: no project. */
+  mode: "review" | "live" | "isolated";
+  agent?: string;
+  profiles?: string[];
+}
+
+const MAX_BUFFER = 64 * 1024 * 1024;
+
+/** Names agentctl accepts for a review sandbox or a task. */
+const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,62}$/;
+
+export function validName(name: string): boolean {
+  return NAME_RE.test(name);
+}
+
+export class Agentctl {
+  constructor(private readonly opts: AgentctlOptions) {}
+
+  /** The argv agentctl gets for args, with the global flags in front. */
+  argv(args: readonly string[]): string[] {
+    const pre: string[] = [];
+    if (this.opts.provider) {
+      pre.push(`--provider=${this.opts.provider}`);
+    }
+    return [...pre, ...args];
+  }
+
+  get bin(): string {
+    return this.opts.bin;
+  }
+
+  run(args: readonly string[]): Promise<RunResult> {
+    const argv = this.argv(args);
+    return new Promise((resolve, reject) => {
+      execFile(
+        this.opts.bin,
+        argv,
+        {
+          shell: false,
+          windowsHide: true,
+          maxBuffer: MAX_BUFFER,
+          timeout: this.opts.timeoutMs ?? 10 * 60 * 1000,
+          encoding: "utf8",
+        },
+        (err, stdout, stderr) => {
+          if (err) {
+            const code = typeof err.code === "number" ? err.code : null;
+            const enoent = (err as NodeJS.ErrnoException).code === "ENOENT";
+            const msg = enoent
+              ? `agentctl not found (${this.opts.bin}): install it, or set agentctl.path in your user settings`
+              : firstLines(stderr) || err.message;
+            reject(new AgentctlError(msg, argv, code, stderr));
+            return;
+          }
+          resolve({ stdout, stderr });
+        },
+      );
+    });
+  }
+
+  private async json<T>(args: readonly string[], parse: (v: unknown) => T): Promise<T> {
+    const { stdout } = await this.run(["--output=json", ...args]);
+    let v: unknown;
+    try {
+      v = JSON.parse(stdout);
+    } catch {
+      throw new AgentctlError(`agentctl ${args[0]} printed something that isn't JSON`, args, 0, stdout.slice(0, 500));
+    }
+    return parse(v);
+  }
+
+  /** Checks that agentctl speaks the JSON schema this extension reads. */
+  async version(): Promise<VersionInfo> {
+    const v = await this.json(["version"], parseVersion);
+    if (v.jsonSchema !== SUPPORTED_JSON_SCHEMA) {
+      throw new AgentctlError(
+        `agentctl ${v.version} speaks JSON schema ${v.jsonSchema}; this extension reads schema ${SUPPORTED_JSON_SCHEMA}. Update whichever is older.`,
+        ["version"],
+        0,
+        "",
+      );
+    }
+    return v;
+  }
+
+  list(): Promise<Instance[]> {
+    return this.json(["list"], parseInstances);
+  }
+
+  status(name: string): Promise<Instance> {
+    return this.json(["status", "--", name], parseInstance);
+  }
+
+  start(name: string): Promise<RunResult> {
+    return this.run(["start", "--", name]);
+  }
+
+  stop(name: string): Promise<RunResult> {
+    return this.run(["stop", "--", name]);
+  }
+
+  delete(name: string): Promise<RunResult> {
+    return this.run(["delete", "--force", "--", name]);
+  }
+
+  /** The create arguments for req, without --plan or --output. */
+  static createArgs(req: CreateRequest): string[] {
+    const args = ["create", `--image=${req.image}`];
+    for (const p of req.profiles ?? []) {
+      args.push(`--profile=${p}`);
+    }
+    switch (req.mode) {
+      case "review":
+        if (!req.project) {
+          throw new Error("review mode needs a project");
+        }
+        // --mount-none drops the profile's mounts, not the review mount.
+        args.push("--mount-none", `--mount-review=${req.project}`);
+        break;
+      case "live":
+        if (!req.project) {
+          throw new Error("live mode needs a project");
+        }
+        args.push(`--mount-only=${req.project}:w`);
+        break;
+      case "isolated":
+        args.push("--mount-none");
+        break;
+    }
+    if (req.agent) {
+      args.push(`--agent=${req.agent}`);
+    }
+    args.push("--", req.name);
+    return args;
+  }
+
+  plan(req: CreateRequest): Promise<CreatePlan> {
+    const args = Agentctl.createArgs(req);
+    args.splice(1, 0, "--plan");
+    return this.json(args, parseCreatePlan);
+  }
+
+  create(req: CreateRequest): Promise<RunResult> {
+    return this.run(Agentctl.createArgs(req));
+  }
+
+  changes(name: string): Promise<ChangesListing> {
+    return this.json(["changes", "list", "--", name], parseChangesListing);
+  }
+
+  async show(name: string, task: string, path: string, from: ShowFrom): Promise<string> {
+    const flag = from === "base" ? ["--base"] : from === "worktree" ? ["--uncommitted"] : [];
+    const { stdout } = await this.run(["changes", "show", ...flag, "--", name, task, path]);
+    return stdout;
+  }
+
+  taskNew(name: string, task: string): Promise<RunResult> {
+    return this.run(["task", "new", "--", name, task]);
+  }
+
+  taskDelete(name: string, task: string, force: boolean): Promise<RunResult> {
+    return this.run(["task", "delete", ...(force ? ["--force"] : []), "--", name, task]);
+  }
+
+  fetch(name: string, task: string): Promise<RunResult> {
+    return this.run(["changes", "fetch", "--", name, task]);
+  }
+
+  merge(name: string, task: string, o: { mergeCommit: boolean; allowProtected: boolean }): Promise<RunResult> {
+    const flags = [...(o.mergeCommit ? ["--merge-commit"] : []), ...(o.allowProtected ? ["--allow-protected"] : [])];
+    return this.run(["changes", "merge", ...flags, "--", name, task]);
+  }
+
+  apply(name: string, task: string, paths: string[], allowProtected: boolean): Promise<RunResult> {
+    return this.run(["changes", "apply", ...(allowProtected ? ["--allow-protected"] : []), "--", name, task, ...paths]);
+  }
+
+  discard(name: string, task: string, paths: string[]): Promise<RunResult> {
+    return this.run(["changes", "discard", "--", name, task, ...paths]);
+  }
+
+  /**
+   * The argv of an agent terminal: the agent's command, run with a
+   * terminal in the task's worktree. exec takes its own flags before the
+   * sandbox name, and everything after "--" is the guest command.
+   */
+  agentTerminalArgs(name: string, worktree: string, command: readonly string[]): string[] {
+    if (!worktree.startsWith("/")) {
+      throw new Error(`task worktree ${JSON.stringify(worktree)} isn't an absolute guest path`);
+    }
+    if (command.length === 0) {
+      throw new Error("no agent command configured");
+    }
+    return this.argv(["exec", "--tty", `--workdir=${worktree}`, name, "--", ...command]);
+  }
+
+  shellArgs(name: string): string[] {
+    return this.argv(["shell", "--", name]);
+  }
+}
+
+/** The first few lines of agentctl's stderr, for an error message. */
+export function firstLines(s: string, n = 6): string {
+  const lines = s
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  return lines.slice(0, n).join("\n");
+}

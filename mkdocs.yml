@@ -26,6 +26,7 @@ nav:
       - Authoring Profiles & Policies: user/profiles-and-policies.md
       - Agent Provisioning: user/agent-provisioning.md
       - Review Mode: user/review-mode.md
+      - VS Code Extension: user/vscode.md
       - Preview Mode (--preview / --dry-run): user/preview-mode.md
       - Viewing a Sandbox: user/view-and-console.md
       - Troubleshooting: user/troubleshooting.md

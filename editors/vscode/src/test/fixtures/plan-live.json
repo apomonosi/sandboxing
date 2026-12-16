@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "name": "live",
+  "provider": "test",
+  "image": "ubuntu",
+  "profiles": [],
+  "mode": "live",
+  "network": {
+    "unrestricted": false,
+    "denyLAN": true,
+    "allow": [],
+    "ports": []
+  },
+  "mounts": [
+    {
+      "hostPath": "/tmp/T/005",
+      "guestPath": "/tmp/T/005",
+      "writable": true,
+      "review": false
+    }
+  ],
+  "packages": [],
+  "resources": {}
+}

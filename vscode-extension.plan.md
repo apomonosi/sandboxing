@@ -328,6 +328,30 @@ against a real Incus or Lima VM yet (no `/dev/kvm` in this environment).
   for the JSON client and protected-path UI logic; `@vscode/test-electron`
   against the `fake` provider.
 
+#### Phase 2 status (2026-12-16)
+
+The extension is in `editors/vscode/` (TypeScript, no runtime
+dependencies). It packages with `vsce`. It has not been run inside
+VS Code here: this environment can't download VS Code.
+
+- CLI additions it needed: `agentctl version` (with `jsonSchema`), `mode`
+  and `reviewProject` in `list`/`status` JSON, `create --plan`, and
+  `changes show --base`.
+- Done: the Sandboxes view, the create wizard (shows `create --plan`
+  before creating), agent terminals (one per task, in an editor tab), the
+  Sandbox Changes view (diffs, fetch, merge, accept and discard per file,
+  with protected-path confirmations), settings read from user scope only,
+  `untrustedWorkspaces: limited`, argv only, sandbox-supplied positional
+  arguments after `--`, and control/bidi characters stripped from labels.
+- Tests: the agentctl client against a stub binary, parsers against the
+  CLI's real JSON (checked-in fixtures, plus a fresh set from the Go
+  `TestJSONContract` in CI), and display logic. Go tests check that every
+  argv shape the extension uses works, including a flag-shaped file name
+  after `--`.
+- Not done: `@vscode/test-electron` tests inside VS Code (needs a VS Code
+  download, which isn't possible from here); a setup walkthrough beyond a
+  link to the installation guide.
+
 ### Phase 3 — distribution and richer chat
 
 - A release workflow for the agentctl binary (goreleaser: checksums,

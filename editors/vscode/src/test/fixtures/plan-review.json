@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "name": "demo",
+  "provider": "test",
+  "image": "ubuntu",
+  "profiles": [],
+  "agent": "claude",
+  "mode": "review",
+  "network": {
+    "unrestricted": false,
+    "denyLAN": true,
+    "allow": [
+      {
+        "domain": "example.com",
+        "ports": [
+          443
+        ],
+        "source": "allow"
+      },
+      {
+        "domain": "claude.ai",
+        "ports": [
+          443
+        ],
+        "source": "agent:claude"
+      },
+      {
+        "domain": "downloads.claude.ai",
+        "ports": [
+          443
+        ],
+        "source": "agent:claude"
+      },
+      {
+        "domain": "platform.claude.com",
+        "ports": [
+          443
+        ],
+        "source": "agent:claude"
+      },
+      {
+        "domain": "api.anthropic.com",
+        "ports": [
+          443
+        ],
+        "source": "agent:claude"
+      },
+      {
+        "domain": "statsig.anthropic.com",
+        "ports": [
+          443
+        ],
+        "source": "agent:claude"
+      },
+      {
+        "domain": "archive.ubuntu.com",
+        "ports": [
+          80,
+          443
+        ],
+        "source": "preset:apt"
+      },
+      {
+        "domain": "security.ubuntu.com",
+        "ports": [
+          80,
+          443
+        ],
+        "source": "preset:apt"
+      },
+      {
+        "domain": "ports.ubuntu.com",
+        "ports": [
+          80,
+          443
+        ],
+        "source": "preset:apt"
+      },
+      {
+        "domain": "deb.debian.org",
+        "ports": [
+          80,
+          443
+        ],
+        "source": "preset:apt"
+      },
+      {
+        "domain": "security.debian.org",
+        "ports": [
+          80,
+          443
+        ],
+        "source": "preset:apt"
+      }
+    ],
+    "ports": [
+      {
+        "host": 8080,
+        "guest": 80,
+        "protocol": "tcp"
+      }
+    ]
+  },
+  "mounts": [
+    {
+      "hostPath": "/tmp/T/003/proj",
+      "guestPath": "/mnt/agentctl/review",
+      "writable": false,
+      "review": true
+    }
+  ],
+  "packages": [],
+  "resources": {}
+}

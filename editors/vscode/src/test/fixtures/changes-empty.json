@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "sandbox": "demo",
+  "project": "/tmp/T/003/proj",
+  "repo": "/tmp/T/004/tmp/T/003/proj",
+  "tasks": [
+    {
+      "name": "default",
+      "worktree": "/tmp/T/004/tmp/T/003/proj.agentctl/default",
+      "base": "eb61cbaf7328ef76ea12c26fe066964eccfaf1d6",
+      "tip": "eb61cbaf7328ef76ea12c26fe066964eccfaf1d6",
+      "commits": [],
+      "files": [],
+      "uncommitted": [],
+      "hostRef": "refs/agentctl/demo/default"
+    }
+  ]
+}

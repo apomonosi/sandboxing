@@ -1,0 +1,181 @@
+{
+  "name": "agentctl",
+  "displayName": "agentctl: sandboxed coding agents",
+  "description": "Run coding agents in agentctl VM sandboxes and review what they commit, from VS Code.",
+  "version": "0.1.0",
+  "publisher": "apomonosi",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/apomonosi/sandboxing",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode you can list, start, stop and open sandboxes, but not create one from this folder or bring a sandbox's changes into it: those run git in this folder."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "configuration": {
+      "title": "agentctl",
+      "properties": {
+        "agentctl.path": {
+          "type": "string",
+          "default": "agentctl",
+          "scope": "machine",
+          "markdownDescription": "The `agentctl` binary: a name looked up on `PATH`, or an absolute path. Read from user settings only, never from a workspace's settings."
+        },
+        "agentctl.provider": {
+          "type": "string",
+          "default": "",
+          "enum": ["", "incus", "lima", "hyperv"],
+          "scope": "machine",
+          "markdownDescription": "Backend to pass as `--provider`. Empty: agentctl's own configuration. User settings only."
+        },
+        "agentctl.defaultImage": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Image for new sandboxes, e.g. `images:ubuntu/24.04` (Incus) or `template://ubuntu-lts` (Lima). Empty: asked each time. User settings only."
+        },
+        "agentctl.agentCommands": {
+          "type": "object",
+          "default": {
+            "claude": ["claude"],
+            "codex": ["codex"],
+            "opencode": ["opencode"],
+            "pi": ["pi"],
+            "gemini": ["gemini"],
+            "cursor": ["cursor-agent"]
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "scope": "machine",
+          "markdownDescription": "The command an agent terminal runs in the sandbox, per agent, as an argument list (no shell). User settings only."
+        },
+        "agentctl.refreshSeconds": {
+          "type": "number",
+          "default": 15,
+          "minimum": 0,
+          "scope": "machine",
+          "markdownDescription": "How often the Sandbox Changes view refreshes while it is visible, in seconds. 0: only on demand."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "agentctl",
+          "title": "agentctl",
+          "icon": "media/agentctl.svg"
+        }
+      ]
+    },
+    "views": {
+      "agentctl": [
+        {
+          "id": "agentctl.sandboxes",
+          "name": "Sandboxes"
+        },
+        {
+          "id": "agentctl.changes",
+          "name": "Sandbox Changes"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "agentctl.sandboxes",
+        "contents": "No sandboxes yet.\n[Open This Folder in a Sandbox](command:agentctl.create)\n[Set Up agentctl](command:agentctl.setup)",
+        "when": "workspaceFolderCount > 0 && isWorkspaceTrusted"
+      },
+      {
+        "view": "agentctl.sandboxes",
+        "contents": "No sandboxes yet. Open a folder (and trust it) to create one for it.\n[Set Up agentctl](command:agentctl.setup)",
+        "when": "workspaceFolderCount == 0 || !isWorkspaceTrusted"
+      },
+      {
+        "view": "agentctl.changes",
+        "contents": "No review sandboxes running. A sandbox created in review mode lists its tasks and their commits here."
+      }
+    ],
+    "commands": [
+      { "command": "agentctl.refresh", "title": "Refresh", "category": "agentctl", "icon": "$(refresh)" },
+      { "command": "agentctl.create", "title": "Open This Folder in a Sandbox…", "category": "agentctl", "icon": "$(add)", "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0" },
+      { "command": "agentctl.setup", "title": "Set Up agentctl", "category": "agentctl" },
+      { "command": "agentctl.start", "title": "Start", "category": "agentctl", "icon": "$(play)" },
+      { "command": "agentctl.stop", "title": "Stop", "category": "agentctl", "icon": "$(debug-stop)" },
+      { "command": "agentctl.delete", "title": "Delete…", "category": "agentctl", "icon": "$(trash)" },
+      { "command": "agentctl.shell", "title": "Open Shell", "category": "agentctl", "icon": "$(terminal)" },
+      { "command": "agentctl.status", "title": "Show Status", "category": "agentctl" },
+      { "command": "agentctl.newTask", "title": "New Task…", "category": "agentctl", "icon": "$(add)" },
+      { "command": "agentctl.openAgent", "title": "Open Agent Terminal", "category": "agentctl", "icon": "$(comment-discussion)" },
+      { "command": "agentctl.deleteTask", "title": "Delete Task…", "category": "agentctl", "icon": "$(trash)" },
+      { "command": "agentctl.fetch", "title": "Fetch Branch", "category": "agentctl", "icon": "$(cloud-download)", "enablement": "isWorkspaceTrusted" },
+      { "command": "agentctl.merge", "title": "Merge into Current Branch…", "category": "agentctl", "icon": "$(git-merge)", "enablement": "isWorkspaceTrusted" },
+      { "command": "agentctl.openDiff", "title": "Open Changes", "category": "agentctl", "icon": "$(diff)" },
+      { "command": "agentctl.apply", "title": "Accept File into Workspace", "category": "agentctl", "icon": "$(check)", "enablement": "isWorkspaceTrusted" },
+      { "command": "agentctl.discard", "title": "Discard in Sandbox…", "category": "agentctl", "icon": "$(discard)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "agentctl.create", "when": "view == agentctl.sandboxes", "group": "navigation@1" },
+        { "command": "agentctl.refresh", "when": "view == agentctl.sandboxes || view == agentctl.changes", "group": "navigation@9" }
+      ],
+      "view/item/context": [
+        { "command": "agentctl.start", "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.stopped/", "group": "inline@1" },
+        { "command": "agentctl.stop", "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running/", "group": "inline@1" },
+        { "command": "agentctl.shell", "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running/", "group": "inline@2" },
+        { "command": "agentctl.status", "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox/", "group": "1_info" },
+        { "command": "agentctl.newTask", "when": "viewItem =~ /^sandbox\\.running\\.review/", "group": "2_task" },
+        { "command": "agentctl.delete", "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox/", "group": "9_danger" },
+        { "command": "agentctl.newTask", "when": "view == agentctl.changes && viewItem == review.sandbox", "group": "inline@1" },
+        { "command": "agentctl.openAgent", "when": "viewItem == review.task", "group": "inline@1" },
+        { "command": "agentctl.fetch", "when": "viewItem == review.task", "group": "inline@2" },
+        { "command": "agentctl.merge", "when": "viewItem == review.task", "group": "inline@3" },
+        { "command": "agentctl.deleteTask", "when": "viewItem == review.task", "group": "9_danger" },
+        { "command": "agentctl.openDiff", "when": "viewItem =~ /^review\\.file/", "group": "inline@1" },
+        { "command": "agentctl.apply", "when": "viewItem =~ /^review\\.file\\.uncommitted/", "group": "inline@2" },
+        { "command": "agentctl.discard", "when": "viewItem =~ /^review\\.file\\.uncommitted/", "group": "inline@3" }
+      ],
+      "commandPalette": [
+        { "command": "agentctl.start", "when": "false" },
+        { "command": "agentctl.stop", "when": "false" },
+        { "command": "agentctl.delete", "when": "false" },
+        { "command": "agentctl.shell", "when": "false" },
+        { "command": "agentctl.status", "when": "false" },
+        { "command": "agentctl.newTask", "when": "false" },
+        { "command": "agentctl.openAgent", "when": "false" },
+        { "command": "agentctl.deleteTask", "when": "false" },
+        { "command": "agentctl.fetch", "when": "false" },
+        { "command": "agentctl.merge", "when": "false" },
+        { "command": "agentctl.openDiff", "when": "false" },
+        { "command": "agentctl.apply", "when": "false" },
+        { "command": "agentctl.discard", "when": "false" }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "test": "npm run compile && node --test out/test/*.test.js",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/vscode": "1.90.0",
+    "typescript": "~5.6.3"
+  }
+}

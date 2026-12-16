@@ -37,3 +37,26 @@ jobs:
           go-version: "1.24"
       - run: |
           diff <(gofmt -l .) <(echo -n "")
+
+  vscode-extension:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - run: npm ci
+      # The JSON documents this commit's CLI prints, for the extension's
+      # parsers to read: the two can't drift apart unnoticed.
+      - name: JSON contract
+        working-directory: .
+        run: AGENTCTL_JSON_CONTRACT_DIR="$RUNNER_TEMP/contract" go test ./internal/cli -run TestJSONContract -count=1
+      - run: AGENTCTL_JSON_CONTRACT_DIR="$RUNNER_TEMP/contract" npm test

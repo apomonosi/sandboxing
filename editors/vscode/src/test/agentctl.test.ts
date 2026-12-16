@@ -1,0 +1,128 @@
+import { strict as assert } from "node:assert";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, before, beforeEach, test } from "node:test";
+import { Agentctl, AgentctlError, SUPPORTED_JSON_SCHEMA } from "../agentctl";
+
+// A stand-in agentctl: logs its argv, prints $STUB_STDOUT's file, exits
+// with $STUB_EXIT.
+const STUB = `#!/usr/bin/env node
+const fs = require("fs");
+fs.appendFileSync(process.env.STUB_LOG, JSON.stringify(process.argv.slice(2)) + "\\n");
+if (process.env.STUB_STDOUT) process.stdout.write(fs.readFileSync(process.env.STUB_STDOUT));
+if (process.env.STUB_STDERR) process.stderr.write(process.env.STUB_STDERR);
+process.exit(Number(process.env.STUB_EXIT || 0));
+`;
+
+let dir: string;
+let bin: string;
+let logFile: string;
+
+before(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentctl-ext-"));
+  bin = path.join(dir, "agentctl");
+  fs.writeFileSync(bin, STUB, { mode: 0o755 });
+  logFile = path.join(dir, "log");
+  process.env.STUB_LOG = logFile;
+});
+
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+beforeEach(() => {
+  fs.writeFileSync(logFile, "");
+  delete process.env.STUB_STDOUT;
+  delete process.env.STUB_STDERR;
+  delete process.env.STUB_EXIT;
+});
+
+function calls(): string[][] {
+  return fs
+    .readFileSync(logFile, "utf8")
+    .split("\n")
+    .filter((l) => l !== "")
+    .map((l) => JSON.parse(l));
+}
+
+function stdout(s: string): void {
+  const f = path.join(dir, "stdout");
+  fs.writeFileSync(f, s);
+  process.env.STUB_STDOUT = f;
+}
+
+const skip = process.platform === "win32" ? "the stub is a shebang script" : false;
+
+test("file names from the sandbox stay positional", { skip }, async () => {
+  const c = new Agentctl({ bin, provider: "lima" });
+  await c.apply("demo", "default", ["--allow-protected", "a b.txt"], false);
+  await c.show("demo", "default", "--base", "tip");
+  await c.show("demo", "default", "x", "base");
+  await c.discard("demo", "t", ["-rf"]);
+  assert.deepEqual(calls(), [
+    ["--provider=lima", "changes", "apply", "--", "demo", "default", "--allow-protected", "a b.txt"],
+    ["--provider=lima", "changes", "show", "--", "demo", "default", "--base"],
+    ["--provider=lima", "changes", "show", "--base", "--", "demo", "default", "x"],
+    ["--provider=lima", "changes", "discard", "--", "demo", "t", "-rf"],
+  ]);
+});
+
+test("merge and create flags", { skip }, async () => {
+  const c = new Agentctl({ bin });
+  await c.merge("demo", "t", { mergeCommit: true, allowProtected: false });
+  await c.create({ name: "demo", image: "images:ubuntu/24.04", project: "/p", mode: "review", agent: "claude" });
+  await c.create({ name: "l", image: "i", project: "/p", mode: "live" });
+  assert.deepEqual(calls(), [
+    ["changes", "merge", "--merge-commit", "--", "demo", "t"],
+    ["create", "--image=images:ubuntu/24.04", "--mount-none", "--mount-review=/p", "--agent=claude", "--", "demo"],
+    ["create", "--image=i", "--mount-only=/p:w", "--", "l"],
+  ]);
+});
+
+test("plan asks for JSON and parses it", { skip }, async () => {
+  stdout(fs.readFileSync(path.join(__dirname, "..", "..", "src", "test", "fixtures", "plan-review.json"), "utf8"));
+  const plan = await new Agentctl({ bin }).plan({ name: "demo", image: "i", mode: "isolated" });
+  assert.equal(plan.agent, "claude");
+  assert.deepEqual(calls(), [["--output=json", "create", "--plan", "--image=i", "--mount-none", "--", "demo"]]);
+});
+
+test("version: refuses an unknown schema", { skip }, async () => {
+  stdout(JSON.stringify({ version: "1.2.3", jsonSchema: SUPPORTED_JSON_SCHEMA }));
+  assert.equal((await new Agentctl({ bin }).version()).version, "1.2.3");
+  stdout(JSON.stringify({ version: "9.0.0", jsonSchema: SUPPORTED_JSON_SCHEMA + 1 }));
+  await assert.rejects(new Agentctl({ bin }).version(), /speaks JSON schema 2/);
+});
+
+test("errors carry agentctl's message", { skip }, async () => {
+  process.env.STUB_EXIT = "1";
+  process.env.STUB_STDERR = "agentctl: no such instance\n";
+  await assert.rejects(new Agentctl({ bin }).start("x"), (e: unknown) => {
+    assert.ok(e instanceof AgentctlError);
+    assert.equal(e.message, "agentctl: no such instance");
+    assert.equal(e.code, 1);
+    return true;
+  });
+});
+
+test("non-JSON output is an error, not a crash", { skip }, async () => {
+  stdout("Last login: today\n[]");
+  await assert.rejects(new Agentctl({ bin }).list(), /isn't JSON/);
+});
+
+test("a missing binary says how to fix it", async () => {
+  await assert.rejects(new Agentctl({ bin: path.join(os.tmpdir(), "no-such-agentctl-binary") }).list(), /agentctl not found/);
+});
+
+test("agent terminal argv", () => {
+  const c = new Agentctl({ bin: "agentctl" });
+  assert.deepEqual(c.agentTerminalArgs("demo", "/home/u/proj.agentctl/default", ["claude", "--continue"]), [
+    "exec",
+    "--tty",
+    "--workdir=/home/u/proj.agentctl/default",
+    "demo",
+    "--",
+    "claude",
+    "--continue",
+  ]);
+  assert.throws(() => c.agentTerminalArgs("demo", "relative/dir", ["claude"]), /absolute/);
+  assert.throws(() => c.agentTerminalArgs("demo", "/w", []), /no agent command/);
+});

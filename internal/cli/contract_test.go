@@ -1,0 +1,133 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/apomonosi/sandboxing/internal/provider/fake"
+	"github.com/apomonosi/sandboxing/internal/review"
+)
+
+// TestJSONContract produces every --output json document the VS Code
+// extension reads, from a real run of each command, and writes them to
+// $AGENTCTL_JSON_CONTRACT_DIR when that is set. The extension's tests
+// parse whatever they find there (editors/vscode/src/test), so CI catches
+// the CLI and the extension drifting apart.
+func TestJSONContract(t *testing.T) {
+	dir := os.Getenv("AGENTCTL_JSON_CONTRACT_DIR")
+	if dir == "" {
+		dir = t.TempDir()
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	project, guestRoot := reviewFixture(t)
+	p := localGuest{fake.New()}
+
+	docs := map[string][]string{
+		"version.json": {"--output", "json", "version"},
+		"plan-review.json": {"--output", "json", "create", "demo", "--image=ubuntu", "--plan", "--agent=claude",
+			"--allow-preset=apt", "--allow=example.com:443", "--port=8080:80", "--mount-none", "--mount-review", project},
+		"plan-live.json": {"--output", "json", "create", "live", "--image=ubuntu", "--plan", "--mount-only", t.TempDir() + ":w"},
+	}
+	for file, args := range docs {
+		writeDoc(t, p, dir, file, args...)
+	}
+
+	if out, err := executeProvider(t, p, "create", "demo", "--image=ubuntu", "--mount-none", "--mount-review", project); err != nil {
+		t.Fatalf("create: %v\n%s", err, out)
+	}
+	if out, err := executeProvider(t, p, "start", "demo"); err != nil {
+		t.Fatalf("start: %v\n%s", err, out)
+	}
+	if out, err := executeProvider(t, p, "create", "other", "--image=ubuntu", "--mount-only", t.TempDir()+":w"); err != nil {
+		t.Fatalf("create other: %v\n%s", err, out)
+	}
+	writeDoc(t, p, dir, "changes-empty.json", "--output", "json", "changes", "list", "demo")
+
+	wt := filepath.Join(guestRoot, project+".agentctl", review.DefaultTask)
+	os.MkdirAll(filepath.Join(wt, ".vscode"), 0o755)
+	os.WriteFile(filepath.Join(wt, "main.go"), []byte("package main\n"), 0o644)
+	os.WriteFile(filepath.Join(wt, ".vscode", "settings.json"), []byte("{}\n"), 0o644)
+	runGit(t, wt, "add", "-A")
+	runGit(t, wt, "commit", "-q", "-m", "add main")
+	os.WriteFile(filepath.Join(wt, "notes.txt"), []byte("wip\n"), 0o644)
+	if out, err := executeProvider(t, p, "task", "new", "demo", "second"); err != nil {
+		t.Fatalf("task new: %v\n%s", err, out)
+	}
+
+	writeDoc(t, p, dir, "list.json", "--output", "json", "list")
+	writeDoc(t, p, dir, "status.json", "--output", "json", "status", "demo")
+	writeDoc(t, p, dir, "changes.json", "--output", "json", "changes", "list", "demo")
+}
+
+func writeDoc(t *testing.T, p localGuest, dir, file string, args ...string) {
+	t.Helper()
+	out, err := executeProvider(t, p, args...)
+	if err != nil {
+		t.Fatalf("%v: %v\n%s", args, err, out)
+	}
+	if !json.Valid([]byte(out)) {
+		t.Fatalf("%v: not one JSON document:\n%s", args, out)
+	}
+	if err := os.WriteFile(filepath.Join(dir, file), []byte(out), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The extension puts "--" before every positional argument, so that a
+// file the agent named like a flag stays a file name. Each command it
+// runs must accept that shape.
+func TestExtensionArgvShapes(t *testing.T) {
+	project, guestRoot := reviewFixture(t)
+	p := localGuest{fake.New()}
+	run := func(args ...string) (string, error) {
+		t.Helper()
+		return executeProvider(t, p, args...)
+	}
+	if out, err := run("create", "--image=ubuntu", "--mount-none", "--mount-review="+project, "--", "demo"); err != nil {
+		t.Fatalf("create: %v\n%s", err, out)
+	}
+	for _, args := range [][]string{
+		{"start", "--", "demo"},
+		{"--output=json", "status", "--", "demo"},
+		{"task", "new", "--", "demo", "second"},
+		{"--output=json", "changes", "list", "--", "demo"},
+		{"changes", "show", "--base", "--", "demo", "default", "README.md"},
+	} {
+		if out, err := run(args...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+
+	// A protected, uncommitted file in the sandbox, and a flag-shaped
+	// argument after "--": it must be taken as a path, not as
+	// --allow-protected.
+	wt := filepath.Join(guestRoot, project+".agentctl", review.DefaultTask)
+	os.MkdirAll(filepath.Join(wt, ".vscode"), 0o755)
+	os.WriteFile(filepath.Join(wt, ".vscode", "tasks.json"), []byte("{}\n"), 0o644)
+	out, err := run("changes", "apply", "--", "demo", "default", ".vscode/tasks.json", "--allow-protected")
+	if err == nil {
+		t.Fatalf("apply of a protected path with a flag-shaped path after --: want a refusal\n%s", out)
+	}
+	if !strings.Contains(err.Error(), "protected") {
+		t.Errorf("apply refused for another reason: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(project, ".vscode", "tasks.json")); statErr == nil {
+		t.Fatal("the protected file reached the project")
+	}
+	// The agent terminal: exec's own flags before the sandbox name, the
+	// guest command after "--".
+	if out, err := run("exec", "--tty", "--workdir="+wt, "demo", "--", "sh", "-c", "pwd"); err != nil || strings.TrimSpace(out) != wt {
+		t.Errorf("agent terminal argv: %q, %v; want it run in %s", out, err, wt)
+	}
+	if out, err := run("stop", "--", "demo"); err != nil {
+		t.Fatalf("stop: %v\n%s", err, out)
+	}
+	if out, err := run("delete", "--force", "--", "demo"); err != nil {
+		t.Fatalf("delete: %v\n%s", err, out)
+	}
+}

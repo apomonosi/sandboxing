@@ -1,0 +1,292 @@
+// agentctl's --output json documents, and parsers that check their shape
+// rather than trusting a cast: the strings in them (task names, commit
+// subjects, file paths) were written by the sandbox.
+
+export interface VersionInfo {
+  version: string;
+  jsonSchema: number;
+}
+
+export interface Mount {
+  host_path: string;
+  guest_path: string;
+  writable: boolean;
+}
+
+export type Mode = "review" | "live" | "isolated";
+
+export interface Instance {
+  name: string;
+  provider: string;
+  status: string;
+  image: string;
+  profiles: string[];
+  ips: string[];
+  mounts: Mount[];
+  confinement?: string;
+  mode: Mode;
+  reviewProject?: string;
+}
+
+export interface Commit {
+  sha: string;
+  subject: string;
+}
+
+export interface FileChange {
+  status: string;
+  path: string;
+  protected?: string;
+}
+
+export interface Task {
+  name: string;
+  worktree: string;
+  base: string;
+  tip?: string;
+  commits: Commit[];
+  files: FileChange[];
+  uncommitted: FileChange[];
+  hostRef: string;
+  fetched?: string;
+}
+
+export interface ChangesListing {
+  schemaVersion: number;
+  sandbox: string;
+  project: string;
+  repo: string;
+  tasks: Task[];
+}
+
+export interface PlanRule {
+  domain: string;
+  ports?: number[];
+  source: string;
+}
+
+export interface PlanMount {
+  hostPath: string;
+  guestPath: string;
+  writable: boolean;
+  review: boolean;
+}
+
+export interface CreatePlan {
+  schemaVersion: number;
+  name: string;
+  provider: string;
+  image: string;
+  profiles: string[];
+  agent?: string;
+  mode: Mode;
+  network: {
+    unrestricted: boolean;
+    denyLAN: boolean;
+    allow: PlanRule[];
+    ports: { host: number; guest: number; protocol: string }[];
+  };
+  mounts: PlanMount[];
+  packages: string[];
+  resources: { cpuCores?: number; memory?: string; diskSize?: string };
+}
+
+export class SchemaError extends Error {
+  constructor(what: string) {
+    super(`unexpected agentctl output: ${what}`);
+    this.name = "SchemaError";
+  }
+}
+
+type Obj = Record<string, unknown>;
+
+function obj(v: unknown, what: string): Obj {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) {
+    throw new SchemaError(`${what} isn't an object`);
+  }
+  return v as Obj;
+}
+
+function str(o: Obj, k: string, what: string): string {
+  const v = o[k];
+  if (typeof v !== "string") {
+    throw new SchemaError(`${what}.${k} isn't a string`);
+  }
+  return v;
+}
+
+function optStr(o: Obj, k: string, what: string): string | undefined {
+  return o[k] === undefined || o[k] === null || o[k] === "" ? undefined : str(o, k, what);
+}
+
+function num(o: Obj, k: string, what: string): number {
+  const v = o[k];
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    throw new SchemaError(`${what}.${k} isn't a number`);
+  }
+  return v;
+}
+
+function bool(o: Obj, k: string, what: string): boolean {
+  const v = o[k];
+  if (v === undefined) {
+    return false;
+  }
+  if (typeof v !== "boolean") {
+    throw new SchemaError(`${what}.${k} isn't a boolean`);
+  }
+  return v;
+}
+
+/** An array field; null and missing (Go's nil slice, omitempty) are empty. */
+function arr<T>(o: Obj, k: string, what: string, each: (v: unknown, what: string) => T): T[] {
+  const v = o[k];
+  if (v === undefined || v === null) {
+    return [];
+  }
+  if (!Array.isArray(v)) {
+    throw new SchemaError(`${what}.${k} isn't an array`);
+  }
+  return v.map((x, i) => each(x, `${what}.${k}[${i}]`));
+}
+
+function strItem(v: unknown, what: string): string {
+  if (typeof v !== "string") {
+    throw new SchemaError(`${what} isn't a string`);
+  }
+  return v;
+}
+
+function mode(v: string, what: string): Mode {
+  if (v !== "review" && v !== "live" && v !== "isolated") {
+    throw new SchemaError(`${what} is ${JSON.stringify(v)}`);
+  }
+  return v;
+}
+
+export function parseVersion(v: unknown): VersionInfo {
+  const o = obj(v, "version");
+  return { version: str(o, "version", "version"), jsonSchema: num(o, "jsonSchema", "version") };
+}
+
+export function parseInstance(v: unknown, what = "instance"): Instance {
+  const o = obj(v, what);
+  return {
+    name: str(o, "name", what),
+    provider: str(o, "provider", what),
+    status: str(o, "status", what),
+    image: str(o, "image", what),
+    profiles: arr(o, "profiles", what, strItem),
+    ips: arr(o, "ips", what, strItem),
+    mounts: arr(o, "mounts", what, (m, w) => {
+      const mo = obj(m, w);
+      return { host_path: str(mo, "host_path", w), guest_path: str(mo, "guest_path", w), writable: bool(mo, "writable", w) };
+    }),
+    confinement: optStr(o, "confinement", what),
+    mode: mode(str(o, "mode", what), `${what}.mode`),
+    reviewProject: optStr(o, "reviewProject", what),
+  };
+}
+
+export function parseInstances(v: unknown): Instance[] {
+  if (v === null) {
+    return [];
+  }
+  if (!Array.isArray(v)) {
+    throw new SchemaError("list isn't an array");
+  }
+  return v.map((x, i) => parseInstance(x, `list[${i}]`));
+}
+
+function parseFile(v: unknown, what: string): FileChange {
+  const o = obj(v, what);
+  return { status: str(o, "status", what), path: str(o, "path", what), protected: optStr(o, "protected", what) };
+}
+
+function parseTask(v: unknown, what: string): Task {
+  const o = obj(v, what);
+  return {
+    name: str(o, "name", what),
+    worktree: str(o, "worktree", what),
+    base: str(o, "base", what),
+    tip: optStr(o, "tip", what),
+    commits: arr(o, "commits", what, (c, w) => {
+      const co = obj(c, w);
+      return { sha: str(co, "sha", w), subject: str(co, "subject", w) };
+    }),
+    files: arr(o, "files", what, parseFile),
+    uncommitted: arr(o, "uncommitted", what, parseFile),
+    hostRef: str(o, "hostRef", what),
+    fetched: optStr(o, "fetched", what),
+  };
+}
+
+export function parseChangesListing(v: unknown): ChangesListing {
+  const o = obj(v, "changes");
+  const schemaVersion = num(o, "schemaVersion", "changes");
+  if (schemaVersion !== 1) {
+    throw new SchemaError(`changes list schemaVersion ${schemaVersion}`);
+  }
+  return {
+    schemaVersion,
+    sandbox: str(o, "sandbox", "changes"),
+    project: str(o, "project", "changes"),
+    repo: str(o, "repo", "changes"),
+    tasks: arr(o, "tasks", "changes", parseTask),
+  };
+}
+
+export function parseCreatePlan(v: unknown): CreatePlan {
+  const o = obj(v, "plan");
+  const schemaVersion = num(o, "schemaVersion", "plan");
+  if (schemaVersion !== 1) {
+    throw new SchemaError(`create --plan schemaVersion ${schemaVersion}`);
+  }
+  const net = obj(o.network, "plan.network");
+  const res = o.resources === undefined ? {} : obj(o.resources, "plan.resources");
+  return {
+    schemaVersion,
+    name: str(o, "name", "plan"),
+    provider: str(o, "provider", "plan"),
+    image: str(o, "image", "plan"),
+    profiles: arr(o, "profiles", "plan", strItem),
+    agent: optStr(o, "agent", "plan"),
+    mode: mode(str(o, "mode", "plan"), "plan.mode"),
+    network: {
+      unrestricted: bool(net, "unrestricted", "plan.network"),
+      denyLAN: bool(net, "denyLAN", "plan.network"),
+      allow: arr(net, "allow", "plan.network", (r, w) => {
+        const ro = obj(r, w);
+        return {
+          domain: str(ro, "domain", w),
+          ports: arr(ro, "ports", w, (p, pw) => {
+            if (typeof p !== "number") {
+              throw new SchemaError(`${pw} isn't a number`);
+            }
+            return p;
+          }),
+          source: str(ro, "source", w),
+        };
+      }),
+      ports: arr(net, "ports", "plan.network", (p, w) => {
+        const po = obj(p, w);
+        return { host: num(po, "host", w), guest: num(po, "guest", w), protocol: str(po, "protocol", w) };
+      }),
+    },
+    mounts: arr(o, "mounts", "plan", (m, w) => {
+      const mo = obj(m, w);
+      return {
+        hostPath: str(mo, "hostPath", w),
+        guestPath: str(mo, "guestPath", w),
+        writable: bool(mo, "writable", w),
+        review: bool(mo, "review", w),
+      };
+    }),
+    packages: arr(o, "packages", "plan", strItem),
+    resources: {
+      cpuCores: typeof res.cpuCores === "number" ? res.cpuCores : undefined,
+      memory: typeof res.memory === "string" ? res.memory : undefined,
+      diskSize: typeof res.diskSize === "string" ? res.diskSize : undefined,
+    },
+  };
+}

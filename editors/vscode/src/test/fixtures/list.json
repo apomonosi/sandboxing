@@ -1,0 +1,40 @@
+[
+  {
+    "name": "demo",
+    "provider": "fake",
+    "status": "running",
+    "image": "ubuntu",
+    "profiles": null,
+    "created_at": "2026-12-16T13:18:18.301541081Z",
+    "ips": [
+      "10.0.0.2"
+    ],
+    "mounts": [
+      {
+        "host_path": "/tmp/T/003/proj",
+        "guest_path": "/mnt/agentctl/review",
+        "writable": false
+      }
+    ],
+    "confinement": "verified",
+    "mode": "review",
+    "reviewProject": "/tmp/T/003/proj"
+  },
+  {
+    "name": "other",
+    "provider": "fake",
+    "status": "stopped",
+    "image": "ubuntu",
+    "profiles": null,
+    "created_at": "2026-12-16T13:18:18.341579908Z",
+    "ips": null,
+    "mounts": [
+      {
+        "host_path": "/tmp/T/006",
+        "guest_path": "/tmp/T/006",
+        "writable": true
+      }
+    ],
+    "mode": "live"
+  }
+]

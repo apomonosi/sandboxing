@@ -1,0 +1,89 @@
+import { strict as assert } from "node:assert";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { test } from "node:test";
+import {
+  SchemaError,
+  parseChangesListing,
+  parseCreatePlan,
+  parseInstance,
+  parseInstances,
+  parseVersion,
+} from "../types";
+
+const FIXTURES = path.join(__dirname, "..", "..", "src", "test", "fixtures");
+
+function load(dir: string, file: string): unknown {
+  return JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+}
+
+const parsers: Record<string, (v: unknown) => unknown> = {
+  "version.json": parseVersion,
+  "list.json": parseInstances,
+  "status.json": (v) => parseInstance(v),
+  "plan-review.json": parseCreatePlan,
+  "plan-live.json": parseCreatePlan,
+  "changes.json": parseChangesListing,
+  "changes-empty.json": parseChangesListing,
+};
+
+// The documents agentctl itself printed: the checked-in copies, and in
+// CI a fresh set from this commit's Go code (AGENTCTL_JSON_CONTRACT_DIR,
+// written by internal/cli's TestJSONContract).
+const dirs = [FIXTURES];
+if (process.env.AGENTCTL_JSON_CONTRACT_DIR) {
+  dirs.push(process.env.AGENTCTL_JSON_CONTRACT_DIR);
+}
+
+for (const dir of dirs) {
+  for (const [file, parse] of Object.entries(parsers)) {
+    test(`parses ${file} from ${dir === FIXTURES ? "fixtures" : "the CLI"}`, () => {
+      parse(load(dir, file));
+    });
+  }
+}
+
+test("list fixture: modes and review project", () => {
+  const list = parseInstances(load(FIXTURES, "list.json"));
+  assert.deepEqual(
+    list.map((i) => [i.name, i.mode, i.status]),
+    [
+      ["demo", "review", "running"],
+      ["other", "live", "stopped"],
+    ],
+  );
+  assert.equal(list[0].reviewProject, "/tmp/T/003/proj");
+  assert.deepEqual(list[0].profiles, []);
+  assert.deepEqual(list[1].ips, []);
+});
+
+test("changes fixture: protected file and task state", () => {
+  const c = parseChangesListing(load(FIXTURES, "changes.json"));
+  assert.equal(c.tasks.length, 2);
+  const [def, second] = c.tasks;
+  assert.equal(def.commits.length, 1);
+  assert.equal(def.files.find((f) => f.path === ".vscode/settings.json")?.protected, ".vscode/");
+  assert.equal(def.fetched, undefined);
+  assert.equal(second.commits.length, 0);
+});
+
+test("plan fixture: sources", () => {
+  const p = parseCreatePlan(load(FIXTURES, "plan-review.json"));
+  const sources = new Set(p.network.allow.map((r) => r.source));
+  assert.ok(sources.has("agent:claude"));
+  assert.ok(sources.has("preset:apt"));
+  assert.ok(sources.has("allow"));
+  assert.equal(p.mounts[0].review, true);
+});
+
+test("rejects documents of the wrong shape", () => {
+  assert.throws(() => parseInstances({}), SchemaError);
+  assert.throws(() => parseInstance({ name: "x", provider: "p", status: "s", image: "i", mode: "yolo" }), SchemaError);
+  assert.throws(() => parseInstance({ name: 1 }), SchemaError);
+  assert.throws(() => parseChangesListing({ schemaVersion: 2, sandbox: "", project: "", repo: "", tasks: [] }), SchemaError);
+  assert.throws(
+    () => parseChangesListing({ schemaVersion: 1, sandbox: "", project: "", repo: "", tasks: [{ name: "t", files: "x" }] }),
+    SchemaError,
+  );
+  assert.throws(() => parseVersion({ version: "1", jsonSchema: "1" }), SchemaError);
+});
