@@ -33,14 +33,19 @@ for how it works underneath.
 
 ## Installing
 
-The extension isn't on the Marketplace yet. Build it from the repository:
+The extension isn't on the Marketplace yet. Build it from the repository,
+in `editors/vscode`:
 
 ```bash
-cd editors/vscode && npm ci && npx @vscode/vsce package
+cd editors/vscode
 ```
 
 ```bash
-code --install-extension editors/vscode/agentctl-*.vsix
+npm ci && npx @vscode/vsce package
+```
+
+```bash
+code --install-extension agentctl-*.vsix
 ```
 
 It needs an `agentctl` with JSON schema 1 (`agentctl version --output json`).
