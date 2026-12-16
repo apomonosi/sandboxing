@@ -282,6 +282,25 @@ Three options, in order of how much new trust they need:
   host-tool risk (`core.fsmonitor`, hooks, `.vscode`, direnv) to
   `security-model.md` and `profiles-and-policies.md`.
 
+#### Phase 1 status (2026-12-16)
+
+Done on `claude/trusting-allen-vla0uo`, unit-tested here; nothing has run
+against a real Incus or Lima VM yet (no `/dev/kvm` in this environment).
+
+- Done: exec `--workdir`/`-t`/`-T` (and `shell --workdir`); `--mount-review`;
+  `task new|list|delete`; `changes list|diff|show|fetch|merge|apply|discard`
+  (`changes list` rather than `changes <name>`, with `--output json`,
+  `schemaVersion: 1`); `mountPolicy.allowWritable`/`protectedPaths`; the
+  git-config check; the docs fix.
+- Terminal escape filter: broader than planned. Output that goes to a
+  terminal is filtered even when the command has no TTY of its own (piped
+  input, `-T`), since a clipboard sequence works either way. The local pty
+  is used only when the command gets a terminal. Windows: wrapped streams
+  and no pty, so no interactive terminal there until the Hyper-V backend
+  is real.
+- Not done: a versioned JSON schema for `list` and `status` (only
+  `changes list` has one). Needed before the extension reads them.
+
 ### Phase 2 — the extension (`editors/vscode/` in this repo, TypeScript)
 
 - **Sandboxes view:** list/status, start/stop/delete, confinement

@@ -214,6 +214,35 @@ approving one:
   to**, and `profile show` prints a profile's allow file already merged
   in — review those, not just the preset names, when vetting a profile.
 
+## Terminal output
+
+What the sandbox prints reaches your terminal, and terminals don't only
+display text: escape sequences in their output make them do things. The
+one that matters most is `OSC 52`: VS Code's integrated terminal (and
+several others) writes the system clipboard when it sees one and, asked
+for it, types the clipboard's contents back as input, where the sandbox
+reads them. VS Code has no setting that turns this off. Other sequences
+reach terminal integrations (`OSC 633`/`133` shell integration, `OSC 7`
+working directory, `OSC 1337` file transfer), and tmux passes anything
+wrapped in a `DCS` sequence straight to the terminal outside it.
+
+`agentctl shell` and `exec` therefore pass the sandbox's output through a
+filter whenever it goes to a terminal. It keeps colours, cursor movement
+and the other `CSI` sequences full-screen programs need, window titles,
+colour settings and queries, `OSC 8` hyperlinks to `http` and `https`
+URIs, and `OSC 9;4` progress reports. It drops every other `OSC`, and
+every `DCS`, `APC`, `PM` and `SOS` string, in their 7-bit and 8-bit forms.
+For an interactive command agentctl puts a pty of its own between the
+backend and your terminal so that it sees the output before your terminal
+does. Output redirected to a file or pipe is left alone: if you `cat` it
+to a terminal later, that's on you.
+
+Two things remain. A hyperlink the sandbox prints is a link someone else
+wrote: open it as you'd open one in an email. And a program you run
+*outside* agentctl that prints sandbox output (a CI log viewer, `git log`
+of commits the agent wrote, without `agentctl changes`) isn't covered by
+this filter.
+
 ## Why raw X11 forwarding is excluded
 
 `agentctl view` never forwards X11. An X server has no isolation between

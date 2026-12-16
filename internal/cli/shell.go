@@ -35,6 +35,12 @@ func shellRunE(cmd *cobra.Command, args []string) error {
 	}); handled {
 		return err
 	}
+	streams, err := guardTerminal(cmd, provider.TTYAuto)
+	if err != nil {
+		return err
+	}
+	defer streams.close()
+	shellOpts.Stdin, shellOpts.Stdout, shellOpts.Stderr = streams.stdin, streams.stdout, streams.stderr
 	return p.Shell(cmd.Context(), args[0], shellOpts)
 }
 

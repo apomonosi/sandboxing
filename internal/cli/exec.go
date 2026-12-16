@@ -56,7 +56,13 @@ func newExecCmd() *cobra.Command {
 				return err
 			}
 
+			streams, err := guardTerminal(cmd, tty)
+			if err != nil {
+				return err
+			}
+			execOpts.Stdin, execOpts.Stdout, execOpts.Stderr = streams.stdin, streams.stdout, streams.stderr
 			exitCode, err := p.Exec(cmd.Context(), name, execOpts)
+			streams.close()
 			if err != nil {
 				return err
 			}

@@ -97,8 +97,8 @@ alias, for anyone used to that verb from an earlier design — but `shell` is
 the documented name, since "login" implies credential auth against a remote
 account, which this isn't.) `--workdir` starts the shell in an absolute
 guest directory instead of the home directory; on Lima it can't be combined
-with `--root`, whose `sudo -i` login shell always starts in `/root`.
-Supports `--preview`/`--dry-run`.
+with `--root`, whose `sudo -i` login shell always starts in `/root`. What
+the shell prints is filtered as for `exec`, below. Supports `--preview`/`--dry-run`.
 
 ### `agentctl exec <name> -- <command...>` / `agentctl exec --root <name> -- <command...>`
 
@@ -114,11 +114,24 @@ are never mistaken for agentctl's own. Supports `--preview`/`--dry-run`.
 | `-t`, `--tty` | Always give the command a terminal, for a full-screen program |
 | `-T`, `--no-tty` | Never give it one, so its output arrives byte for byte (a terminal rewrites line endings) |
 
-With neither `-t` nor `-T`, the backend decides as before: Incus gives the
-command a terminal when agentctl's input and output are both terminals,
-Lima when its output is. Lima has no switch for this, so on Lima `-t`
-needs agentctl's output to be a terminal and `-T` needs it redirected;
-anything else is an error rather than being silently ignored.
+With neither `-t` nor `-T`, the command gets a terminal when agentctl's
+input and output are both terminals. `-t` needs agentctl's output to be a
+terminal, and is an error otherwise rather than being silently ignored.
+
+**What the sandbox prints is filtered** whenever it goes to a terminal, for
+`shell` and for `exec`. Terminals act on some escape sequences in their
+output: VS Code's integrated terminal reads and writes the system clipboard
+on an `OSC 52` sequence, with no setting to turn it off. agentctl drops
+every `OSC` sequence except window titles, colour settings, `http(s)`
+hyperlinks and progress reports, and every `DCS`, `APC`, `PM` and `SOS`
+sequence (which takes in tmux passthrough, sixel and inline images).
+Colours, cursor movement and full-screen programs are unaffected. To do
+this for an interactive command agentctl gives the backend a pty of its
+own and copies between it and your terminal, so window resizes still reach
+the sandbox. Output redirected to a file or a pipe isn't touched. See
+[Terminal output](../admin/security-model.md#terminal-output). (On Windows,
+where there's no pty to put in between, a command whose output goes to a
+terminal gets no terminal of its own.)
 
 ### `agentctl view <name> [--read-only]`
 
