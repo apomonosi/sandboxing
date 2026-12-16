@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { displaySafe, formatNetworkChange, formatPlan, orderFiles, suggestName, taskSummary, userScopeValue } from "../present";
+import { displaySafe, formatNetworkChange, formatPlan, orderFiles, suggestName, taskFlow, taskSummary, userScopeValue } from "../present";
 import { Task, parseCreatePlan } from "../types";
 
 test("displaySafe hides controls and bidi overrides", () => {
@@ -42,6 +42,15 @@ test("taskSummary", () => {
   assert.equal(taskSummary(t), "2 commits · 1 uncommitted · 1 protected · not fetched");
   assert.equal(taskSummary({ ...t, fetched: "c1" }), "2 commits · 1 uncommitted · 1 protected · fetched, newer commits");
   assert.equal(taskSummary({ ...t, fetched: "c2", uncommitted: [], files: [] }), "2 commits · fetched");
+  assert.equal(taskSummary({ ...t, fetched: "c2", uncommitted: [], files: [], hostAhead: 3 }), "2 commits · fetched · your branch moved on");
+  assert.equal(taskSummary({ ...t, commits: [], uncommitted: [], files: [], hostAhead: 3 }), "0 commits");
+
+  const flow = taskFlow({ sandbox: "s", hostBranch: "main" }, { ...t, hostAhead: 3 });
+  assert.match(flow, /agent\/t in the sandbox/);
+  assert.match(flow, /refs\/agentctl\/s\/t/);
+  assert.match(flow, /your branch main has 3 commit\(s\) the task doesn't have/);
+  assert.doesNotMatch(taskFlow({ sandbox: "s" }, t), /doesn't have/);
+  assert.match(taskFlow({ sandbox: "s" }, t), /your detached HEAD/);
 });
 
 test("formatPlan groups the allowlist by what added it", () => {

@@ -25,8 +25,14 @@ can't do either.
 - **Sandbox Changes view.** Each task's commits, its changed files
   (protected paths first, marked), and the files it hasn't committed yet,
   refreshed every 15 seconds while the view is open. Click a file for a
-  diff. *Fetch Branch* and *Merge into Current Branch* bring commits out;
-  uncommitted files can be accepted one by one or discarded in the sandbox.
+  diff. *Fetch Branch* copies a task's commits into your repository
+  (as `refs/agentctl/<sandbox>/<task>`, without touching your files), and
+  *Merge into Current Branch* merges them into the branch checked out in
+  your workspace, on your machine. If you have committed on that branch
+  since the task started, the task shows *your branch moved on* and the
+  merge offers a merge commit; hover over a task for the whole path its
+  commits take. See [How the branches fit together](review-mode.md#how-the-branches-fit-together).
+  Uncommitted files can be accepted one by one or discarded in the sandbox.
 
 ### Network access
 

@@ -2,7 +2,7 @@
   "name": "agentctl",
   "displayName": "agentctl: sandboxed coding agents",
   "description": "Run coding agents in agentctl VM sandboxes and review what they commit, from VS Code.",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "publisher": "apomonosi",
   "license": "MIT",
   "repository": {

@@ -48,8 +48,31 @@ export function taskSummary(task: Task): string {
     } else {
       parts.push("fetched");
     }
+    if ((task.hostAhead ?? 0) > 0) {
+      parts.push("your branch moved on");
+    }
   }
   return parts.join(" · ");
+}
+
+/** branchName names the host's current branch for a message. */
+export function branchName(listing: { hostBranch?: string }): string {
+  return listing.hostBranch ? `your branch ${displaySafe(listing.hostBranch)}` : "your detached HEAD";
+}
+
+/** taskFlow explains where a task's work lives and how it reaches the
+ *  host's branch. */
+export function taskFlow(listing: { sandbox: string; hostBranch?: string }, task: Task): string {
+  const lines = [
+    `The agent commits on branch agent/${displaySafe(task.name)} in the sandbox's own clone (${displaySafe(task.worktree)}). Your files are untouched until you merge.`,
+    `Fetch copies those commits into your repository as ${task.hostRef}.`,
+    `Merge then brings them into ${branchName(listing)}: a fast-forward if your branch hasn't moved since the task started, else a merge commit.`,
+  ];
+  const ahead = task.hostAhead ?? 0;
+  if (ahead > 0 && task.commits.length > 0) {
+    lines.push(`\n${branchName(listing)} has ${ahead} commit(s) the task doesn't have, so merging needs a merge commit.`);
+  }
+  return lines.join("\n");
 }
 
 export function instanceDescription(inst: Instance): string {

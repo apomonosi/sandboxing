@@ -165,6 +165,9 @@ func TestCLI_ReviewMode_EndToEnd(t *testing.T) {
 	if listing.SchemaVersion != 1 || len(listing.Tasks) != 1 || len(listing.Tasks[0].Commits) != 1 || listing.Tasks[0].Fetched != "" {
 		t.Fatalf("listing = %+v", listing)
 	}
+	if listing.HostBranch == "" || listing.Tasks[0].HostAhead == nil || *listing.Tasks[0].HostAhead != 0 {
+		t.Errorf("listing hostBranch = %q, hostAhead = %v; want the branch named and 0", listing.HostBranch, listing.Tasks[0].HostAhead)
+	}
 	var protected []string
 	for _, f := range listing.Tasks[0].Files {
 		if f.Protected != "" {
@@ -217,6 +220,42 @@ func TestCLI_ReviewMode_EndToEnd(t *testing.T) {
 	}
 	if out, err = executeProvider(t, p, "task", "delete", "demo", "second"); err != nil {
 		t.Errorf("task delete: %v\n%s", err, out)
+	}
+
+	// The host branch moves on while the agent keeps committing: the two
+	// diverge, so a fast-forward is refused with an explanation.
+	os.Remove(filepath.Join(project, "notes.txt"))
+	os.WriteFile(filepath.Join(project, "host.txt"), []byte("mine\n"), 0o644)
+	runGit(t, project, "add", "host.txt")
+	runGit(t, project, "commit", "-q", "-m", "host work")
+	runGit(t, wt, "add", "notes.txt", "README.md")
+	runGit(t, wt, "commit", "-q", "-m", "more agent work")
+	if out, err = executeProvider(t, p, "changes", "fetch", "demo", "default"); err != nil {
+		t.Fatalf("second fetch: %v\n%s", err, out)
+	}
+	out, err = executeProvider(t, p, "--output", "json", "changes", "list", "demo")
+	if err != nil {
+		t.Fatalf("changes list: %v\n%s", err, out)
+	}
+	listing = changesListing{}
+	if err := json.Unmarshal([]byte(out), &listing); err != nil || len(listing.Tasks) != 1 ||
+		listing.Tasks[0].HostAhead == nil || *listing.Tasks[0].HostAhead != 1 {
+		t.Errorf("listing after the host moved = %+v (%v), want hostAhead 1\n%s", listing, err, out)
+	}
+	before = runGit(t, project, "rev-parse", "HEAD")
+	out, err = executeProvider(t, p, "changes", "merge", "demo", "default", "--allow-protected")
+	if err == nil || !strings.Contains(err.Error(), "can't fast-forward") || !strings.Contains(err.Error(), "--merge-commit") {
+		t.Errorf("diverged merge = %v, want an explanation naming --merge-commit\n%s", err, out)
+	}
+	if got := runGit(t, project, "rev-parse", "HEAD"); got != before {
+		t.Errorf("refused merge moved HEAD")
+	}
+	out, err = executeProvider(t, p, "changes", "merge", "demo", "default", "--allow-protected", "--merge-commit")
+	if err != nil || !strings.Contains(out, "by merge commit") {
+		t.Fatalf("merge --merge-commit = %v\n%s", err, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(project, "host.txt")); string(b) != "mine\n" {
+		t.Errorf("merge commit lost the host's work")
 	}
 }
 

@@ -71,6 +71,8 @@ test("changes fixture: protected file and task state", () => {
   assert.equal(def.commits.length, 1);
   assert.equal(def.files.find((f) => f.path === ".vscode/settings.json")?.protected, ".vscode/");
   assert.equal(def.fetched, undefined);
+  assert.equal(def.hostAhead, 0);
+  assert.equal(c.hostBranch, "main");
   assert.equal(second.commits.length, 0);
 });
 

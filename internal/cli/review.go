@@ -299,14 +299,42 @@ func writeJSON(w io.Writer, v any) error {
 	return enc.Encode(v)
 }
 
+// branchLabel names the project's current branch for a message.
+func branchLabel(branch string) string {
+	if branch == "" {
+		return "your detached HEAD"
+	}
+	return "your branch " + branch
+}
+
+// divergedError explains why a fast-forward can't happen: the project's
+// branch got commits after the task started from it.
+func divergedError(sandbox, task, branch string, ahead, commits int, base string) error {
+	return fmt.Errorf(`can't fast-forward: %s has moved on since task %q started.
+
+  The task started from %s and added %d commit(s) on branch agent/%s in the sandbox.
+  Since then %s got %d commit(s) the task doesn't have, so the two have diverged.
+
+Choose one:
+  - keep both lines of work with a merge commit:
+      agentctl changes merge %s %s --merge-commit
+  - or have the agent start again from where your branch is now:
+      agentctl task new %s <new-task>`,
+		branchLabel(branch), task, short(base), commits, task, branchLabel(branch), ahead,
+		sandbox, task, sandbox)
+}
+
 // changesListing is `changes list --output json`. Versioned: the VS Code
 // extension reads it.
 type changesListing struct {
-	SchemaVersion int          `json:"schemaVersion"`
-	Sandbox       string       `json:"sandbox"`
-	Project       string       `json:"project"`
-	Repo          string       `json:"repo"`
-	Tasks         []taskStatus `json:"tasks"`
+	SchemaVersion int    `json:"schemaVersion"`
+	Sandbox       string `json:"sandbox"`
+	Project       string `json:"project"`
+	Repo          string `json:"repo"`
+	// HostBranch is the branch checked out in the project, which merge
+	// moves ("" when HEAD is detached).
+	HostBranch string       `json:"hostBranch,omitempty"`
+	Tasks      []taskStatus `json:"tasks"`
 }
 
 type taskStatus struct {
@@ -315,6 +343,26 @@ type taskStatus struct {
 	// commit it points at now ("" if never fetched).
 	HostRef string `json:"hostRef"`
 	Fetched string `json:"fetched,omitempty"`
+	// HostAhead counts the commits on the project's current branch that
+	// the task (its fetched tip, or else the commit it started from)
+	// doesn't have. Above 0, the branch has moved on since the task began,
+	// so it can't fast-forward and merging needs a merge commit. Absent
+	// when it can't be told.
+	HostAhead *int `json:"hostAhead,omitempty"`
+}
+
+// hostAhead is review.HostAhead for a listed task: against what was
+// fetched, else the task's start.
+func hostAhead(ctx context.Context, project string, tk taskStatus) *int {
+	from := tk.Fetched
+	if from == "" {
+		from = tk.Base
+	}
+	n, ok := review.HostAhead(ctx, project, from)
+	if !ok {
+		return nil
+	}
+	return &n
 }
 
 func changesListRunE(cmd *cobra.Command, args []string) error {
@@ -334,7 +382,8 @@ func changesListRunE(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	listing := changesListing{SchemaVersion: 1, Sandbox: t.name, Project: t.project, Repo: t.layout.Repo, Tasks: []taskStatus{}}
+	listing := changesListing{SchemaVersion: 1, Sandbox: t.name, Project: t.project, Repo: t.layout.Repo,
+		HostBranch: review.CurrentBranch(cmd.Context(), t.project), Tasks: []taskStatus{}}
 	for _, tk := range tasks {
 		for i := range tk.Files {
 			tk.Files[i].Protected = profile.MatchProtected(tk.Files[i].Path, patterns)
@@ -343,7 +392,9 @@ func changesListRunE(cmd *cobra.Command, args []string) error {
 			tk.Uncommitted[i].Protected = profile.MatchProtected(tk.Uncommitted[i].Path, patterns)
 		}
 		ref := review.HostRef(t.name, tk.Name)
-		listing.Tasks = append(listing.Tasks, taskStatus{Task: tk, HostRef: ref, Fetched: review.ResolveHostRef(cmd.Context(), t.project, ref)})
+		ts := taskStatus{Task: tk, HostRef: ref, Fetched: review.ResolveHostRef(cmd.Context(), t.project, ref)}
+		ts.HostAhead = hostAhead(cmd.Context(), t.project, ts)
+		listing.Tasks = append(listing.Tasks, ts)
 	}
 	if jsonOutput(cmd) {
 		return writeJSON(cmd.OutOrStdout(), listing)
@@ -351,6 +402,9 @@ func changesListRunE(cmd *cobra.Command, args []string) error {
 	w := cmd.OutOrStdout()
 	if len(listing.Tasks) == 0 {
 		fmt.Fprintln(w, "no tasks (the review repository is set up when the sandbox starts)")
+	} else {
+		fmt.Fprintf(w, "Each task is branch agent/<task> in the sandbox's own clone; `changes fetch` copies it to %s, and `changes merge` merges that into %s.\n",
+			review.HostRef(t.name, "<task>"), branchLabel(listing.HostBranch))
 	}
 	for _, tk := range listing.Tasks {
 		state := "not fetched"
@@ -363,6 +417,9 @@ func changesListRunE(cmd *cobra.Command, args []string) error {
 			state = "fetched, sandbox has newer commits"
 		}
 		fmt.Fprintf(w, "task %s: %d commit(s) on %s, %s\n", tk.Name, len(tk.Commits), short(tk.Base), state)
+		if tk.HostAhead != nil && *tk.HostAhead > 0 && len(tk.Commits) > 0 {
+			fmt.Fprintf(w, "  %s has %d commit(s) the task doesn't have, so merging it needs a merge commit (--merge-commit)\n", branchLabel(listing.HostBranch), *tk.HostAhead)
+		}
 		for _, c := range tk.Commits {
 			fmt.Fprintf(w, "  %s %s\n", short(c.SHA), review.Sanitize(c.Subject))
 		}
@@ -539,6 +596,20 @@ them, or apply single uncommitted files.`,
 				fmt.Fprintf(w, "agentctl: note: the sandbox has commits on task %q that weren't fetched; merging what was fetched (%s)\n", task, short(r.Tip))
 			}
 			mergeCommit, _ := cmd.Flags().GetBool("merge-commit")
+			branch := review.CurrentBranch(cmd.Context(), t.project)
+			ahead, known := review.HostAhead(cmd.Context(), t.project, r.Tip)
+			if known && ahead > 0 && !mergeCommit {
+				return divergedError(t.name, task, branch, ahead, len(r.Commits), r.Base)
+			}
+			how := "fast-forward"
+			if mergeCommit {
+				how = "merge commit"
+			}
+			fmt.Fprintf(w, "agentctl: merging task %q (%d commit(s), fetched as %s) into %s in %s, by %s\n",
+				task, len(r.Commits), ref, branchLabel(branch), t.project, how)
+			if branch == "" {
+				fmt.Fprintln(w, "agentctl: note: HEAD is detached, so no branch will point at the result; create one with `git switch -c <name>`")
+			}
 			return review.Merge(cmd.Context(), t.project, ref, mergeCommit, w)
 		},
 	}

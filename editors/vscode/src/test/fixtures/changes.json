@@ -3,15 +3,16 @@
   "sandbox": "demo",
   "project": "/tmp/T/003/proj",
   "repo": "/tmp/T/004/tmp/T/003/proj",
+  "hostBranch": "main",
   "tasks": [
     {
       "name": "default",
       "worktree": "/tmp/T/004/tmp/T/003/proj.agentctl/default",
-      "base": "eb61cbaf7328ef76ea12c26fe066964eccfaf1d6",
-      "tip": "f1cdd28fe67189fa05c10728f74d0970f3665563",
+      "base": "f812a6f350478c7673cf03cb89eba3af7f80c1e1",
+      "tip": "1ddbcc8a6d16c38107f362e402f8fcea2b01a6d3",
       "commits": [
         {
-          "sha": "f1cdd28fe67189fa05c10728f74d0970f3665563",
+          "sha": "1ddbcc8a6d16c38107f362e402f8fcea2b01a6d3",
           "subject": "add main"
         }
       ],
@@ -32,17 +33,19 @@
           "path": "notes.txt"
         }
       ],
-      "hostRef": "refs/agentctl/demo/default"
+      "hostRef": "refs/agentctl/demo/default",
+      "hostAhead": 0
     },
     {
       "name": "second",
       "worktree": "/tmp/T/004/tmp/T/003/proj.agentctl/second",
-      "base": "eb61cbaf7328ef76ea12c26fe066964eccfaf1d6",
-      "tip": "eb61cbaf7328ef76ea12c26fe066964eccfaf1d6",
+      "base": "f812a6f350478c7673cf03cb89eba3af7f80c1e1",
+      "tip": "f812a6f350478c7673cf03cb89eba3af7f80c1e1",
       "commits": [],
       "files": [],
       "uncommitted": [],
-      "hostRef": "refs/agentctl/demo/second"
+      "hostRef": "refs/agentctl/demo/second",
+      "hostAhead": 0
     }
   ]
 }

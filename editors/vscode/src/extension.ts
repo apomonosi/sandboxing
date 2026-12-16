@@ -11,7 +11,7 @@ import {
   splitAllowEntries,
   validName,
 } from "./agentctl";
-import { displaySafe, formatNetworkChange, formatPlan, protectedFiles, suggestName } from "./present";
+import { branchName, displaySafe, formatNetworkChange, formatPlan, protectedFiles, suggestName } from "./present";
 import { readSettings } from "./settings";
 import { ChangesTree, Node, SandboxTree } from "./trees";
 import { ChangesListing, CreatePlan, Task } from "./types";
@@ -212,15 +212,38 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.window.showInformationMessage(`Task ${displaySafe(task.name)} has no commits to merge.`);
       return;
     }
-    const how = await vscode.window.showQuickPick(
-      [
-        { label: "Fast-forward", description: "only if the current branch hasn't moved", mergeCommit: false },
-        { label: "Merge commit", description: "always record a merge", mergeCommit: true },
-      ],
-      { title: `Merge agent/${displaySafe(task.name)} into ${displaySafe(listing.project)}` },
-    );
-    if (!how) {
-      return;
+    const into = branchName(listing);
+    const ahead = task.hostAhead ?? 0;
+    let how: { mergeCommit: boolean } | undefined;
+    if (ahead > 0) {
+      // A fast-forward would fail: say why and offer the merge commit.
+      const ok = await vscode.window.showWarningMessage(
+        `${into[0].toUpperCase()}${into.slice(1)} has moved on since task ${displaySafe(task.name)} started.`,
+        {
+          modal: true,
+          detail:
+            `The agent's ${task.commits.length} commit(s) on agent/${displaySafe(task.name)} start from ${task.base.slice(0, 10)}. ` +
+            `Since then ${into} got ${ahead} commit(s) the task doesn't have, so the two have diverged and can't fast-forward.\n\n` +
+            `A merge commit on ${into} keeps both. The merge runs in your repository (${displaySafe(listing.project)}), not in the sandbox.\n\n` +
+            "Or, to have the agent continue from where your branch is now, start a new task instead.",
+        },
+        "Create Merge Commit",
+      );
+      if (ok !== "Create Merge Commit") {
+        return;
+      }
+      how = { mergeCommit: true };
+    } else {
+      how = await vscode.window.showQuickPick(
+        [
+          { label: "Fast-forward", description: `move ${into} to the task's last commit`, mergeCommit: false },
+          { label: "Merge commit", description: "record a merge, even though a fast-forward would do", mergeCommit: true },
+        ],
+        { title: `Merge task ${displaySafe(task.name)} (agent/${displaySafe(task.name)}) into ${into}` },
+      );
+      if (!how) {
+        return;
+      }
     }
     const prot = protectedFiles(task);
     let allowProtected = false;

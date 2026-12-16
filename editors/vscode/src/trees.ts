@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { Agentctl } from "./agentctl";
-import { displaySafe, instanceDescription, instanceTooltip, orderFiles, taskSummary } from "./present";
+import { displaySafe, instanceDescription, instanceTooltip, orderFiles, taskFlow, taskSummary } from "./present";
 import { ChangesListing, Commit, FileChange, Instance, Task } from "./types";
 
 export type Node =
@@ -42,7 +42,7 @@ function toItem(n: Node): vscode.TreeItem {
     case "task": {
       const it = new vscode.TreeItem(displaySafe(n.task.name), vscode.TreeItemCollapsibleState.Collapsed);
       it.description = taskSummary(n.task);
-      it.tooltip = `Branch agent/${displaySafe(n.task.name)} in the sandbox, worktree ${displaySafe(n.task.worktree)}\nFetches into ${n.task.hostRef}`;
+      it.tooltip = taskFlow(n.listing, n.task);
       it.iconPath = new vscode.ThemeIcon("git-branch");
       it.contextValue = "review.task";
       return it;

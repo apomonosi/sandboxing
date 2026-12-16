@@ -3,16 +3,18 @@
   "sandbox": "demo",
   "project": "/tmp/T/003/proj",
   "repo": "/tmp/T/004/tmp/T/003/proj",
+  "hostBranch": "main",
   "tasks": [
     {
       "name": "default",
       "worktree": "/tmp/T/004/tmp/T/003/proj.agentctl/default",
-      "base": "eb61cbaf7328ef76ea12c26fe066964eccfaf1d6",
-      "tip": "eb61cbaf7328ef76ea12c26fe066964eccfaf1d6",
+      "base": "f812a6f350478c7673cf03cb89eba3af7f80c1e1",
+      "tip": "f812a6f350478c7673cf03cb89eba3af7f80c1e1",
       "commits": [],
       "files": [],
       "uncommitted": [],
-      "hostRef": "refs/agentctl/demo/default"
+      "hostRef": "refs/agentctl/demo/default",
+      "hostAhead": 0
     }
   ]
 }

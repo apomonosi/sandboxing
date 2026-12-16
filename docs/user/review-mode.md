@@ -49,6 +49,68 @@ In review mode the project is mounted **read-only**, and your repository's
 - The agent never needs git credentials: nothing is pushed from the
   sandbox.
 
+## How the branches fit together
+
+There are two repositories: **yours** on your machine, and the
+**sandbox's clone** of it inside the VM. The agent only ever touches the
+clone. Commits travel one way, from the clone into yours, and only when
+you ask.
+
+```text
+ your repository (host)                      the sandbox's clone (VM)
+ ──────────────────────                      ────────────────────────
+ main ── A ── B                 clone at
+                └─────────────────────────▶  agent/default ── B
+                                 start                         └─ C ── D   (the agent commits)
+
+                    changes fetch
+ refs/agentctl/work/default ◀──────────────  agent/default (C, D)
+   (a copy of C and D; your branch and files don't change)
+
+                    changes merge (runs in YOUR repository)
+ main ── A ── B ── C ── D       fast-forward: main moves to D
+```
+
+1. **Start.** The task branch `agent/<task>` begins at your branch's
+   commit at that moment (B above). The agent commits on it in the
+   sandbox.
+2. **Fetch.** `changes fetch` copies the task's commits into your
+   repository under `refs/agentctl/<sandbox>/<task>`. That is a ref, not
+   a branch you have checked out: nothing in your working tree moves.
+   Look at it with `git log -p HEAD..refs/agentctl/<sandbox>/<task>`.
+3. **Merge.** `changes merge` runs **in your repository, on your machine**,
+   into the branch you have checked out there, never inside the sandbox.
+   It prints what it merges into what before doing it.
+
+### When your branch has moved on
+
+If you commit on your branch after the task started (E below), your
+branch and the task have diverged, and a fast-forward is impossible:
+
+```text
+ main ── A ── B ── E                 (your new commit)
+               └── C ── D            (the task, fetched)
+```
+
+`changes merge` then stops and says so, with the number of commits on
+each side. You have two ways forward:
+
+- **Keep both** with a merge commit:
+  `agentctl changes merge <sandbox> <task> --merge-commit`. This makes
+  a commit on your branch whose parents are E and D.
+- **Start a fresh task** from where your branch is now:
+  `agentctl task new <sandbox> <task>`. The new task begins at E, so its
+  work will fast-forward later, as long as you don't commit on the branch
+  in the meantime.
+
+`changes list` warns about this ahead of time ("your branch main has 1 commit(s)
+the task doesn't have"), and in VS Code the task shows *your branch moved
+on* and *Merge into Current Branch* offers a merge commit directly.
+
+The agent never sees your later commits: a task can't pull from your
+repository. Rebasing the task is up to you, in your repository, on the
+fetched ref.
+
 ## Bringing work out
 
 | Command | What it does on your machine |
@@ -57,7 +119,7 @@ In review mode the project is mounted **read-only**, and your repository's
 | `changes diff <sandbox> <task> [--uncommitted] [<path>...]` | Nothing. Prints the diff |
 | `changes show <sandbox> <task> <path> [--base\|--uncommitted]` | Nothing. Prints one file as of the task's last commit, as of its start (`--base`), or as it is in its worktree |
 | `changes fetch <sandbox> <task>` | Adds the task's commits to your repository as `refs/agentctl/<sandbox>/<task>`. Your branch, `HEAD` and files stay as they are |
-| `changes merge <sandbox> <task>` | Fast-forwards your current branch to the fetched task (`--merge-commit` for a merge commit instead) |
+| `changes merge <sandbox> <task>` | Fast-forwards your current branch to the fetched task, and stops with an explanation if your branch has moved on since the task started (`--merge-commit` for a merge commit instead) |
 | `changes apply <sandbox> <task> <path>...` | Copies uncommitted files from the task's worktree into your project |
 | `changes discard <sandbox> <task> [<path>...]` | Nothing; throws away uncommitted changes in the sandbox |
 
@@ -103,6 +165,7 @@ reads. Its shape is versioned by `schemaVersion` (currently `1`):
   "sandbox": "work",
   "project": "/home/me/src/app",
   "repo": "/home/me/src/app",
+  "hostBranch": "main",
   "tasks": [
     {
       "name": "default",
@@ -113,20 +176,28 @@ reads. Its shape is versioned by `schemaVersion` (currently `1`):
       "files": [{"status": "M", "path": "client.go"}],
       "uncommitted": [{"status": "??", "path": "notes.txt"}],
       "hostRef": "refs/agentctl/work/default",
-      "fetched": ""
+      "fetched": "",
+      "hostAhead": 0
     }
   ]
 }
 ```
 
-Everything except `project`, `hostRef` and `fetched` comes from the
-sandbox: treat it as untrusted text. `protected` appears on a file entry
-when it matches a protected-path pattern.
+Everything except `project`, `hostBranch`, `hostRef`, `fetched` and
+`hostAhead` comes from the sandbox: treat it as untrusted text.
+`protected` appears on a file entry when it matches a protected-path
+pattern. `hostBranch` is the branch checked out in your repository
+(absent when `HEAD` is detached). `hostAhead` counts the commits on it
+that the task (as fetched, or else its starting commit) doesn't have:
+above 0, merging needs `--merge-commit`. It is absent when it can't be
+worked out.
 
 ## Limits
 
 - Changes you make in your project after a task started don't reach that
-  task; start a new task to pick them up.
+  task; start a new task to pick them up. Committing on your branch in the
+  meantime means the task can only be merged with a merge commit (see
+  [When your branch has moved on](#when-your-branch-has-moved-on)).
 - `changes merge` merges what was fetched. If the agent committed since,
   fetch again.
 - The project must be the top of a git repository with at least one

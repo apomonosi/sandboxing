@@ -49,6 +49,9 @@ export interface Task {
   uncommitted: FileChange[];
   hostRef: string;
   fetched?: string;
+  /** Commits on the host's current branch that the task doesn't have.
+   *  Above 0, merging can't fast-forward and needs a merge commit. */
+  hostAhead?: number;
 }
 
 export interface ChangesListing {
@@ -56,6 +59,8 @@ export interface ChangesListing {
   sandbox: string;
   project: string;
   repo: string;
+  /** The host's checked-out branch; absent when HEAD is detached. */
+  hostBranch?: string;
   tasks: Task[];
 }
 
@@ -127,6 +132,10 @@ function num(o: Obj, k: string, what: string): number {
     throw new SchemaError(`${what}.${k} isn't a number`);
   }
   return v;
+}
+
+function optNum(o: Obj, k: string, what: string): number | undefined {
+  return o[k] === undefined || o[k] === null ? undefined : num(o, k, what);
 }
 
 function bool(o: Obj, k: string, what: string): boolean {
@@ -220,6 +229,7 @@ function parseTask(v: unknown, what: string): Task {
     uncommitted: arr(o, "uncommitted", what, parseFile),
     hostRef: str(o, "hostRef", what),
     fetched: optStr(o, "fetched", what),
+    hostAhead: optNum(o, "hostAhead", what),
   };
 }
 
@@ -234,6 +244,7 @@ export function parseChangesListing(v: unknown): ChangesListing {
     sandbox: str(o, "sandbox", "changes"),
     project: str(o, "project", "changes"),
     repo: str(o, "repo", "changes"),
+    hostBranch: optStr(o, "hostBranch", "changes"),
     tasks: arr(o, "tasks", "changes", parseTask),
   };
 }

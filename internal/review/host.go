@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -217,6 +218,48 @@ func splitNUL(b []byte) []string {
 		}
 	}
 	return out
+}
+
+// CurrentBranch returns the host repository's checked-out branch, or ""
+// when HEAD is detached.
+func CurrentBranch(ctx context.Context, dir string) string {
+	out, err := hostGit(ctx, dir, "symbolic-ref", "-q", "--short", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// HostAhead counts the commits on the host's HEAD that commit doesn't
+// have: for a task's start or fetched tip, the commits made on your branch
+// since, which keep it from fast-forwarding to the task. ok is false when
+// commit isn't a commit in the host repository (commit comes from the
+// sandbox, so it is checked rather than trusted).
+func HostAhead(ctx context.Context, dir, commit string) (n int, ok bool) {
+	if !isHexID(commit) {
+		return 0, false
+	}
+	if ResolveHostRef(ctx, dir, commit) == "" {
+		return 0, false
+	}
+	out, err := hostGit(ctx, dir, "rev-list", "--count", commit+"..HEAD")
+	if err != nil {
+		return 0, false
+	}
+	n, err = strconv.Atoi(strings.TrimSpace(string(out)))
+	return n, err == nil
+}
+
+func isHexID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // Merge merges ref into the host's current branch: fast-forward only
