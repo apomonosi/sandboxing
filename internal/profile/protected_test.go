@@ -26,10 +26,10 @@ func TestMatchProtected(t *testing.T) {
 		// Not protected.
 		{"src/main.go", ""},
 		{"docs/vscode.md", ""},
-		{"nested/ci/deploy.sh", ""},      // anchored pattern
-		{"ci/deploy/run.sh", ""},         // * doesn't cross /
-		{".vscode", ""},                  // a file named like the dir pattern
-		{"Makefile", ""},                 // deliberately not built in
+		{"nested/ci/deploy.sh", ""}, // anchored pattern
+		{"ci/deploy/run.sh", ""},    // * doesn't cross /
+		{".vscode", ""},             // a file named like the dir pattern
+		{"Makefile", ""},            // deliberately not built in
 		{"README.envrc.md", ""},
 	}
 	for _, tt := range tests {
