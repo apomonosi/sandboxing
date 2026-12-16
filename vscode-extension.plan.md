@@ -71,44 +71,82 @@ default workflow below **doesn't give the guest a writable mount at all**.
 
 ## Workflow modes
 
-### Review mode (default)
+### Review mode (default): the agent commits in the guest, you review the branch
 
-The project is mounted **read-only** at the **same path** in the guest as
-on the host. A `guestPath` left out already defaults to the canonical host
-path in `internal/profile/mount.go`, so paths in the agent's output, error
-messages and diffs match the editor's. Inside the guest an overlayfs
-(lower = the read-only mount, upper = guest-local disk) is mounted over
-that path. The agent sees an ordinary writable checkout, but its writes
-land on guest disk.
+This matches how agentctl is already used in practice: the agent works in a
+repository checked out *inside* the sandbox and makes several atomic
+commits per turn. Reviewing each one separately would be tedious, so the
+unit of review is **the branch**, not a commit or a file. The host's
+`.git` is never writable from the guest.
 
-The extension shows those writes as they happen in a **Sandbox Changes**
-view, a source-control-style list fed by `agentctl changes`. Each file
-opens in VS Code's diff editor (host file vs. sandbox version, served by a
-read-only virtual document provider). The user accepts or rejects per file
-(per hunk later). Accepting runs `agentctl changes apply`, which writes on
-the host with these checks:
+**Setup** (`create`/`start --mount-review <project>`):
 
-- the target resolves (symlinks included) inside the mounted root;
+1. The host project is mounted **read-only** at a staging path in the
+   guest (`/mnt/agentctl/src`).
+2. agentctl clones it into guest disk **at the same path as on the host**,
+   so paths in the agent's output and diffs match the editor's. It checks
+   out a branch `agent/<sandbox>` from the host's current `HEAD`. If the
+   host has uncommitted changes, agentctl says so; they are not carried in
+   (see open questions).
+3. The agent works and commits there as it does today. It never needs git
+   credentials: nothing is pushed from the guest.
+
+**Watching:** the extension's **Sandbox Changes** view polls `agentctl
+changes <name> --json` and lists the agent's commits as they appear (ahead
+of the base), plus any uncommitted files. One click opens the **whole
+range** (base..tip) in VS Code's multi-file diff editor; drilling into a
+single commit is there if wanted, not required. Contents come from
+`agentctl changes diff` through a read-only virtual document provider: the
+host never checks anything out to show them.
+
+**Bringing it out** (`agentctl changes fetch <name>`), one action for the
+whole branch:
+
+1. In the guest: `git bundle create - <base>..agent/<sandbox>`, streamed
+   to the host over `exec` stdout. That is the existing stdio channel, so
+   no new channel opens.
+2. On the host: `git bundle verify`, then
+   `git fetch <bundle> agent/<sandbox>:refs/agentctl/<sandbox>/<branch>`
+   with `transfer.fsckObjects=true` (reject malformed objects) and
+   `--no-recurse-submodules`.
+3. Nothing else happens. No checkout, no merge, no change to `HEAD` or the
+   working tree. The user then merges, rebases or cherry-picks that ref
+   like any remote branch, or uses `agentctl changes merge` (`--ff-only`).
+
+**Why fetching is acceptable when a writable `.git` isn't:**
+
+- A fetch moves only objects and refs. `.git/config`, hooks and the
+  `fsmonitor` setting are not part of history, so the routes to host code
+  execution described above can't cross this way.
+- What's left is git's ordinary "fetch from an untrusted remote" threat
+  model, the same as fetching a stranger's pull request. Keep host git up
+  to date; it has had CVEs there.
+- What *can* cross is file content that becomes dangerous once checked
+  out: `.vscode/`, `.envrc`, `.gitattributes`, `.gitmodules`, hooks
+  directories such as `.husky/`, CI workflows, build scripts. Before fetch
+  and again before merge, `agentctl changes` flags commits in the range
+  that touch any **protected path** (built-in list plus a profile field),
+  and the extension shows those first. That is the same judgement as
+  merging any outside contribution, made explicit.
+
+**Uncommitted files and non-git projects** use a per-file path instead.
+`agentctl changes apply <name> <path>...` writes accepted files onto the
+host with these checks:
+
+- the target resolves (symlinks included) inside the project root;
 - regular files only: no symlinks, devices or FIFOs created, no mode bits
   beyond `0644`/`0755`;
-- **protected paths** (`.git/`, `.vscode/`, `.devcontainer/`, `.envrc`,
-  `*.code-workspace`, plus a profile-configurable list) are never applied
-  in bulk. Each needs its own explicit confirmation that shows the
-  content.
+- protected paths are never applied in bulk. Each needs its own explicit
+  confirmation that shows the content.
 
-The guest-side `.git` lives in the overlay too, so the agent can commit
-freely. Those commits stay in the guest; the host repository receives
-only the accepted working-tree files.
+For non-git projects the guest copy comes from `rsync` (or an overlayfs
+over the read-only mount, if Phase 0 shows that works) instead of a clone.
 
-This is **stricter than today's writable-mount workflow**: every host write
-is an explicit, reviewed act. It is also the closest match to what users
-like about Copilot/Claude Code in VS Code, where edits show up as diffs to
-accept.
-
-If overlayfs doesn't work on a backend's mount type (Phase 0 spike), the
-fallback is a copy into guest disk at session start (`rsync` from the
-read-only mount). Same UX, more disk use, and changes made on the host
-afterwards don't show up in the guest.
+This is **stricter than today's writable-mount workflow**: nothing reaches
+the host's repository or working tree without an explicit action, and
+those actions only cover the agent's history and files, never the
+configuration that makes host tools run code. The agent keeps its
+multi-commit workflow.
 
 ### Live mode (opt-in, loud)
 
@@ -119,6 +157,11 @@ workspace unless the user ticks a per-sandbox "I understand" checkbox. The
 status bar then shows the mode permanently. The extension doesn't
 add any guarding here beyond what agentctl does: Live mode is the existing
 writable mount, chosen on purpose.
+
+An org can forbid it: a new `mountPolicy.allowWritable: false` in an
+org-distributed profile refuses writable mounts. That covers the CLI's
+`--mount …:w` and `--mount-writable` as well as the extension, and like the
+rest of `mountPolicy` a layered profile can tighten it but never loosen it.
 
 ## Talking to the agent
 
@@ -162,8 +205,8 @@ Three options, in order of how much new trust they need:
 | Access | Today | With the plugin (default) | Decision |
 |---|---|---|---|
 | Guest egress | profile allowlist + `--agent` preset | **unchanged** | No new hosts. VS Code server/extension downloads never happen in the guest. |
-| Host files visible to guest | named mounts, writable if asked | project read-only at its host path | Narrower than the writable mount most users would use today. |
-| Guest writes to host | writable mount, any time | only files the user accepts, via `agentctl changes apply`, protected paths confirmed one by one | New, narrow, and gated. Live mode keeps today's behaviour, opt-in. |
+| Host files visible to guest | named mounts, writable if asked | project read-only, at a staging path | Narrower than the writable mount most users would use today. |
+| Guest writes to host | writable mount, any time | (a) the agent's branch, fetched as a git bundle into `refs/agentctl/…` when the user asks: objects and refs only, never config or hooks; (b) accepted uncommitted files, protected paths confirmed one by one | New, narrow, and gated. Live mode keeps today's behaviour: opt-in, and an org can forbid it. |
 | Guest → host channels | `exec`/`shell` stdio | same, read by an extension that treats it as data | No SSH, no VS Code server, no port/socket forwards, no auth forwarding. |
 | Host network | none for agentctl | extension may download the agentctl release binary (github.com) on the host | Host-side only; checksum + signature verified (Phase 3). |
 | Host env/credentials into guest | none | none: the wrapper and terminals don't forward host env | API keys stay a separate, unbuilt feature (`agent-provisioning.md`). |
@@ -172,37 +215,51 @@ Three options, in order of how much new trust they need:
 
 ### Phase 0 — spikes (throwaway branches, results recorded here)
 
-1. **Overlay over the read-only mount** on Incus (virtiofs, and its 9p
-   fallback) and Lima (virtiofs on `vz`, reverse-sshfs/9p on QEMU): does
-   overlayfs accept it as a lower dir, and does it see host changes? If
-   not, use the copy-in fallback.
+1. **Clone and bundle round trip** on Incus and Lima: clone time of a
+   large repository from the read-only mount into guest disk, and whether
+   a `git bundle` streamed over `exec` stdout arrives byte-for-byte intact
+   (`incus exec` and `limactl shell` both carry binary stdout, but
+   confirm, including with `-t` off).
 2. **VS Code terminal and untrusted escape sequences:** OSC 52, OSC 8
    with `command:`/`file:` targets, OSC 633/133. Write down what reaches
    the host.
-3. **`claudeCode.claudeProcessWrapper` audit:** does it work end to end
-   through `agentctl exec`? Which control/MCP requests does the extension
-   serve to the CLI, and can the IDE tools be turned off? Verdict: enable,
-   enable with tools off, or drop option 3.
+3. **`claudeCode.claudeProcessWrapper` audit** (lower priority, since the
+   terminal comes first): does it work end to end through `agentctl exec`?
+   Which control/MCP requests does the extension serve to the CLI, and can
+   the IDE tools be turned off? Verdict: enable, enable with tools off, or
+   drop option 3.
+4. **Overlayfs over the read-only mount** (non-git projects only):
+   virtiofs/9p on Incus, virtiofs/reverse-sshfs on Lima. If it fails, use
+   `rsync`.
 
 ### Phase 1 — agentctl CLI (useful on its own, Go, unit-testable here)
 
 - `exec --workdir <guest dir>` and `exec -t/--tty` (Incus `--cwd`/`-t`,
   `limactl shell --workdir`), with `--preview` support.
-- `--mount-review <dir>` on `create`/`start`: read-only same-path mount
-  plus the guest overlay; recorded so `status` shows "review" mounts.
-- `agentctl changes <name> [--json]` (list changed/added/deleted files with
-  hashes), `changes diff <name> [path]`,
-  `changes apply <name> <path>... [--allow-protected]`,
-  `changes discard <name> [path]`. Containment, file-type and
-  protected-path checks live here, not in the extension, so CLI users get
-  them too.
+- `--mount-review <dir>` on `create`/`start`: the read-only staging mount
+  plus the guest clone on `agent/<sandbox>`; recorded so `status` shows
+  the mode, base commit and branch.
+- `agentctl changes`:
+  - `changes <name> [--json]`: commits ahead of the base, protected-path
+    hits per commit, uncommitted files.
+  - `changes diff <name> [<rev-range>|<path>]`
+  - `changes fetch <name>`: bundle to `refs/agentctl/<name>/…`, hardened as
+    described in Review mode.
+  - `changes merge <name> [--ff-only]`
+  - `changes apply <name> <path>... [--allow-protected]` and
+    `changes discard <name> [path]` for uncommitted files.
+
+  Containment, file-type, fsck and protected-path checks live in agentctl,
+  not in the extension, so CLI users get them too.
+- `mountPolicy.allowWritable` (org can forbid Live mode / writable mounts)
+  and `mountPolicy.protectedPaths` (extends the built-in list).
 - A documented, versioned JSON schema for `list`, `status` and `changes`
   (the extension's only API).
 - **Docs fix, independent of the plugin:** add the writable-mount
   host-tool risk (`core.fsmonitor`, hooks, `.vscode`, direnv) to
   `security-model.md` and `profiles-and-policies.md`.
 
-### Phase 2 — the extension (`editors/vscode/`, TypeScript)
+### Phase 2 — the extension (`editors/vscode/` in this repo, TypeScript)
 
 - **Sandboxes view:** list/status, start/stop/delete, confinement
   verdict, active mounts and mode, all from `--output json`.
@@ -210,8 +267,11 @@ Three options, in order of how much new trust they need:
   resolved policy (allowlist with presets expanded, mounts, mode) before
   running `create`, plus a "what this adds" line for every `--agent` or
   preset.
-- **Agent terminal** (option 1) and a **Sandbox Changes** view with diff
-  and accept/reject (Review mode).
+- **Agent terminal** (option 1): the agent's own TUI in an editor-area
+  terminal, started in the guest clone.
+- **Sandbox Changes view:** the agent's commits as they land, the
+  whole-range diff, protected-path hits first, then "Fetch branch" and
+  "Merge". Uncommitted files get per-file accept/reject.
 - **Hardening of the extension itself:**
   - `agentctl.path` and every security-relevant setting read only from
     user/machine scope, never workspace scope. Otherwise a cloned repo's
@@ -221,8 +281,9 @@ Three options, in order of how much new trust they need:
   - Never runs `sudo`. Provider setup (Incus/Lima) is a walkthrough that
     shows the commands.
   - Exec arguments passed as argv, never through a shell.
-- Tests: unit tests for the JSON client and protected-path UI logic;
-  `@vscode/test-electron` against the `fake` provider.
+- CI: the extension builds and tests in this repo's workflows. Unit tests
+  for the JSON client and protected-path UI logic; `@vscode/test-electron`
+  against the `fake` provider.
 
 ### Phase 3 — distribution and richer chat
 
@@ -244,16 +305,26 @@ chat UI is a terminal until Phase 3. Phases 1–2 are moderate work, mostly
 CLI plumbing and a standard tree-view/diff extension, with no change to
 the enforcement core.
 
+## Decisions taken
+
+1. **Review mode is the default, and the unit of review is the agent's
+   branch.** The agent commits freely in a guest clone. The host fetches
+   the branch as a bundle on request. The host's `.git` and working tree
+   are never writable from the guest.
+2. **Live mode is opt-in, with a loud warning, and an org profile can
+   forbid it** (`mountPolicy.allowWritable: false`).
+3. **Terminal first** for talking to the agent; our own chat panel in
+   Phase 3; the vendor-extension bridge only if its Phase 0 audit passes.
+4. **The extension lives in this repo** under `editors/vscode/`,
+   versioned and tested with the agentctl JSON output it depends on.
+
 ## Open questions
 
-1. Is Review mode's "guest commits stay in the guest" acceptable, or do
-   users need the agent's commits brought out (`git bundle` + reviewed
-   fetch on the host, never a writable `.git`)?
-2. Protected-path list: built in plus a profile field
-   (`mountPolicy.protectedPaths`)? Should an org profile be able to forbid
-   Live mode?
-3. Where does the extension live: in this repo (`editors/vscode/`, shared
-   CI and versioning) or a separate repo?
-4. Should agentctl detect and warn about an existing writable mount whose
+1. If the host has uncommitted changes when a review sandbox starts,
+   should agentctl refuse, start from `HEAD` and warn (current plan), or
+   carry them in as a first commit on the agent branch?
+2. One sandbox per project, or several agent branches in one sandbox
+   (`agent/<sandbox>/<task>`)?
+3. Should agentctl detect and warn about an existing writable mount whose
    `.git/config` carries `core.fsmonitor`/`hooksPath`, as a cheap guard for
    Live mode and plain CLI users?
