@@ -31,12 +31,14 @@ type networkDoc struct {
 type networkRule struct {
 	Domain string `json:"domain"`
 	Ports  []int  `json:"ports,omitempty"`
+	// LAN: this name may reach the LAN address it resolves to, on Ports.
+	LAN bool `json:"lan,omitempty"`
 }
 
 func toNetworkRules(rules []provider.AllowRule) []networkRule {
 	out := make([]networkRule, 0, len(rules))
 	for _, r := range rules {
-		out = append(out, networkRule{Domain: r.Domain, Ports: r.Ports})
+		out = append(out, networkRule{Domain: r.Domain, Ports: r.Ports, LAN: r.OpensLAN()})
 	}
 	return out
 }
@@ -61,7 +63,11 @@ func ruleString(r networkRule) string {
 	for i, p := range r.Ports {
 		ps[i] = fmt.Sprint(p)
 	}
-	return r.Domain + ":" + strings.Join(ps, ",")
+	s := r.Domain + ":" + strings.Join(ps, ",")
+	if r.LAN {
+		s += " (may reach the LAN)"
+	}
+	return s
 }
 
 func renderNetworkDoc(w io.Writer, d networkDoc, json bool) error {
@@ -125,7 +131,7 @@ func networkTarget(cmd *cobra.Command, name string) (provider.Provider, provider
 }
 
 func sameRule(a, b provider.AllowRule) bool {
-	return strings.EqualFold(a.Domain, b.Domain) && slices.Equal(a.Ports, b.Ports)
+	return strings.EqualFold(a.Domain, b.Domain) && slices.Equal(a.Ports, b.Ports) && a.LAN == b.LAN
 }
 
 // changeRules reads entries, --allow-file and --allow-preset into allow
@@ -137,10 +143,16 @@ func changeRules(cmd *cobra.Command, entries []string) ([]provider.AllowRule, er
 	if err != nil {
 		return nil, err
 	}
+	lanEntries, _ := cmd.Flags().GetStringArray("allow-lan-host")
+	lanHosts, err := lanHostRules(lanEntries)
+	if err != nil {
+		return nil, err
+	}
+	rules = append(rules, lanHosts...)
 	np := profile.NetworkPolicy{Allow: rules, AllowPresets: presets}
 	var out []provider.AllowRule
 	for _, r := range np.AllowRules() {
-		out = append(out, provider.AllowRule{Domain: r.Domain, Ports: append([]int(nil), r.Ports...)})
+		out = append(out, provider.AllowRule{Domain: r.Domain, Ports: append([]int(nil), r.Ports...), LAN: r.LAN})
 	}
 	return out, nil
 }
@@ -173,9 +185,11 @@ func newNetworkCmd() *cobra.Command {
 
 allow takes the same entries as create --allow (host, host:443, an IP
 address with ports, an http(s) URL), --allow-file and --allow-preset. A
-machine on your local network is best allowed by IP address with its
-ports: that address gets through deny-LAN, and the rest of the LAN stays
-blocked. --lan opens the whole local network.
+machine on your local network is allowed by IP address with its ports,
+or by name with --allow-lan-host host:port when it must be called by name
+(a TLS server whose certificate names it): that one host gets through
+deny-LAN on those ports, and the rest of the LAN stays blocked. --lan
+opens the whole local network.
 
 Changes apply to a running sandbox from its next connection; nothing is
 restarted. Only the allowlist and LAN access change: published ports and
@@ -211,7 +225,7 @@ DNS stay as they were created.`,
 			}
 			lan, _ := cmd.Flags().GetBool("lan")
 			if len(rules) == 0 && !lan {
-				return fmt.Errorf("nothing to allow: give entries, --allow-file, --allow-preset or --lan")
+				return fmt.Errorf("nothing to allow: give entries, --allow-file, --allow-preset, --allow-lan-host or --lan")
 			}
 			after := before
 			after.Allow = append([]provider.AllowRule(nil), before.Allow...)
@@ -228,7 +242,7 @@ DNS stay as they were created.`,
 			}
 			var check []profile.AllowRule
 			for _, r := range added {
-				check = append(check, profile.AllowRule{Domain: r.Domain, Ports: r.Ports})
+				check = append(check, profile.AllowRule{Domain: r.Domain, Ports: r.Ports, LAN: r.LAN})
 			}
 			if _, err := profile.CheckLANLiterals(check, after.DenyLAN); err != nil {
 				return err
@@ -238,6 +252,7 @@ DNS stay as they were created.`,
 	}
 	allow.Flags().StringArray("allow-file", nil, "allow the entries of an allow file, one per line (repeatable)")
 	allow.Flags().StringSlice("allow-preset", nil, "allow a built-in group of hosts, e.g. apt, pypi (repeatable)")
+	allow.Flags().StringArray("allow-lan-host", nil, "let a server on your local network be reached by name, host:port (repeatable): the address it resolves to is reachable on those ports while the rest of the LAN stays blocked")
 	allow.Flags().Bool("lan", false, "allow the whole local network, every address and port")
 
 	revoke := &cobra.Command{
@@ -259,7 +274,7 @@ a preset's rules, and --lan blocks the local network again.`,
 			}
 			lan, _ := cmd.Flags().GetBool("lan")
 			if len(rules) == 0 && !lan {
-				return fmt.Errorf("nothing to revoke: give entries, --allow-preset or --lan")
+				return fmt.Errorf("nothing to revoke: give entries, --allow-preset, --allow-lan-host or --lan")
 			}
 			after := before
 			after.Allow = nil
@@ -272,7 +287,9 @@ a preset's rules, and --lan blocks the local network again.`,
 					if len(r.Ports) == 0 {
 						return strings.EqualFold(r.Domain, e.Domain)
 					}
-					return sameRule(r, e)
+					// LAN-marked or not: revoking host:443 removes
+					// host:443 either way.
+					return strings.EqualFold(r.Domain, e.Domain) && slices.Equal(r.Ports, e.Ports)
 				})
 				if match {
 					removed = append(removed, e)
@@ -288,6 +305,7 @@ a preset's rules, and --lan blocks the local network again.`,
 	}
 	revoke.Flags().StringArray("allow-file", nil, "revoke the entries of an allow file")
 	revoke.Flags().StringSlice("allow-preset", nil, "revoke a built-in preset's hosts")
+	revoke.Flags().StringArray("allow-lan-host", nil, "revoke a LAN host entry, host:port")
 	revoke.Flags().Bool("lan", false, "block the local network again")
 
 	cmd.AddCommand(show, allow, revoke)

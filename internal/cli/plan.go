@@ -42,6 +42,8 @@ type planNetwork struct {
 type planRule struct {
 	Domain string `json:"domain"`
 	Ports  []int  `json:"ports,omitempty"`
+	// LAN: this name may reach the LAN address it resolves to, on Ports.
+	LAN    bool   `json:"lan,omitempty"`
 	Source string `json:"source"`
 }
 
@@ -93,7 +95,7 @@ func buildCreatePlan(name, providerName, image string, profiles []string, agentS
 			if slices.ContainsFunc(agentSpec.AllowDomains, func(a profile.AllowRule) bool { return a.Domain == r.Domain }) {
 				src = "agent:" + agentSpec.Name
 			}
-			pl.Network.Allow = append(pl.Network.Allow, planRule{Domain: r.Domain, Ports: r.Ports, Source: src})
+			pl.Network.Allow = append(pl.Network.Allow, planRule{Domain: r.Domain, Ports: r.Ports, LAN: r.LAN, Source: src})
 		}
 		for _, name := range policy.Network.AllowPresets {
 			pr, ok := profile.LookupPreset(name)
@@ -143,7 +145,11 @@ func renderCreatePlan(w io.Writer, pl createPlan, json bool) error {
 				}
 				ports = ":" + strings.Join(ps, ",")
 			}
-			fmt.Fprintf(w, "  %s%s  (%s)\n", r.Domain, ports, r.Source)
+			lan := ""
+			if r.LAN {
+				lan = ", may reach the LAN"
+			}
+			fmt.Fprintf(w, "  %s%s  (%s%s)\n", r.Domain, ports, r.Source, lan)
 		}
 	}
 	if !pl.Network.Unrestricted {

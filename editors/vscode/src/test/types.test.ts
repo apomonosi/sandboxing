@@ -103,8 +103,9 @@ test("presets fixture has apt and pypi", () => {
 test("network fixtures", () => {
   const show = parseNetworkDoc(load(FIXTURES, "network.json"));
   assert.ok(show.denyLAN);
-  assert.ok(show.allow.some((r) => r.domain === "10.1.2.3" && r.ports[0] === 8000));
+  assert.ok(show.allow.some((r) => r.domain === "10.1.2.3" && r.ports[0] === 8000 && !r.lan));
+  assert.ok(show.allow.some((r) => r.domain === "llm.corp.example" && r.ports[0] === 443 && r.lan));
   const change = parseNetworkDoc(load(FIXTURES, "network-change.json"));
-  assert.deepEqual(change.removed, [{ domain: "pypi.org", ports: [443] }]);
+  assert.deepEqual(change.removed, [{ domain: "pypi.org", ports: [443], lan: false }]);
   assert.equal(change.applied, true);
 });

@@ -53,6 +53,8 @@ test("formatPlan groups the allowlist by what added it", () => {
   assert.match(text, /added by preset apt: archive\.ubuntu\.com:80,443/);
   assert.match(text, /from the profile or --allow: example\.com:443/);
   assert.match(text, /Local network: blocked\./);
+  const lan = formatPlan({ ...plan, network: { ...plan.network, allow: [{ domain: "llm.corp.example", ports: [443], lan: true, source: "allow" }] } });
+  assert.match(lan, /llm\.corp\.example:443 \(may reach the LAN\)/);
   assert.match(text, /Published port: host 8080 → sandbox 80\/tcp/);
   assert.match(text, /\(read-only, for review\)/);
 
@@ -88,4 +90,6 @@ test("formatNetworkChange", () => {
   assert.match(text, /Allow preset: apt/);
   assert.match(text, /Revoke: pypi\.org:443/);
   assert.match(text, /WHOLE local network/);
+  const byName = formatNetworkChange({ add: [], addLANHosts: ["llm.corp.example:443"], addPresets: [], revoke: [], openLAN: false, closeLAN: false });
+  assert.match(byName, /Allow LAN server by name: llm\.corp\.example:443/);
 });

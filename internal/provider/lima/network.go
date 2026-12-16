@@ -127,7 +127,7 @@ func checkDNSPolicy(dns provider.DNSPolicy) error {
 func toEgressPolicy(np provider.NetworkPolicy) egress.Policy {
 	pol := egress.Policy{DenyLAN: np.DenyLAN, Allow: make([]egress.AllowRule, len(np.Allow))}
 	for i, r := range np.Allow {
-		pol.Allow[i] = egress.AllowRule{Domain: r.Domain, Ports: append([]int(nil), r.Ports...)}
+		pol.Allow[i] = egress.AllowRule{Domain: r.Domain, Ports: append([]int(nil), r.Ports...), LAN: r.LAN}
 	}
 	return pol
 }

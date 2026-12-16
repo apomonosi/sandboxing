@@ -9,6 +9,7 @@ import {
   SUPPORTED_JSON_SCHEMA,
   allowEntryProblem,
   lanEntryProblem,
+  lanHostProblem,
   ruleEntry,
   splitAllowEntries,
 } from "../agentctl";
@@ -146,6 +147,7 @@ test("network flags", () => {
       allow: ["inference.corp.example.com:443", "10.1.2.3:8000"],
       allowPresets: ["apt", "pypi"],
       allowLAN: true,
+      allowLANHosts: ["llm.corp.example:443"],
     }),
     [
       "create",
@@ -156,6 +158,7 @@ test("network flags", () => {
       "--allow=10.1.2.3:8000",
       "--allow-preset=apt",
       "--allow-preset=pypi",
+      "--allow-lan-host=llm.corp.example:443",
       "--allow-lan",
       "--agent=claude",
       "--",
@@ -178,20 +181,31 @@ test("network argv: entries after --", { skip }, async () => {
   stdout(fs.readFileSync(path.join(__dirname, "..", "..", "src", "test", "fixtures", "network-change.json"), "utf8"));
   const c = new Agentctl({ bin });
   await c.networkAllow("demo", ["10.1.2.3:8000", "--lan"], ["apt"], false);
+  await c.networkAllow("demo", [], [], false, ["llm.corp.example:443"]);
   await c.networkRevoke("demo", ["pypi.org:443"], [], true);
   await c.networkShow("demo");
   assert.deepEqual(calls(), [
     ["--output=json", "network", "allow", "--allow-preset=apt", "--", "demo", "10.1.2.3:8000", "--lan"],
+    ["--output=json", "network", "allow", "--allow-lan-host=llm.corp.example:443", "--", "demo"],
     ["--output=json", "network", "revoke", "--lan", "--", "demo", "pypi.org:443"],
     ["--output=json", "network", "show", "--", "demo"],
   ]);
 });
 
+test("lanHostProblem mirrors agentctl's --allow-lan-host checks", () => {
+  assert.equal(lanHostProblem("llm.corp.example:443"), undefined);
+  assert.equal(lanHostProblem("llm.corp.example:443,8443"), undefined);
+  assert.match(lanHostProblem("llm.corp.example") ?? "", /has no port/);
+  assert.match(lanHostProblem("*.corp.example:443") ?? "", /wildcard/);
+  assert.match(lanHostProblem("https://llm.corp.example") ?? "", /not a URL/);
+  assert.match(lanHostProblem("-x:443") ?? "", /can't start with/);
+});
+
 test("ruleEntry writes rules back as entries", () => {
-  assert.equal(ruleEntry({ domain: "pypi.org", ports: [443] }), "pypi.org:443");
-  assert.equal(ruleEntry({ domain: "example.com", ports: [80, 443] }), "example.com:80,443");
-  assert.equal(ruleEntry({ domain: "example.com", ports: [] }), "example.com");
-  assert.equal(ruleEntry({ domain: "fd00::1", ports: [8000] }), "[fd00::1]:8000");
+  assert.equal(ruleEntry({ domain: "pypi.org", ports: [443], lan: false }), "pypi.org:443");
+  assert.equal(ruleEntry({ domain: "example.com", ports: [80, 443], lan: false }), "example.com:80,443");
+  assert.equal(ruleEntry({ domain: "example.com", ports: [], lan: false }), "example.com");
+  assert.equal(ruleEntry({ domain: "fd00::1", ports: [8000], lan: false }), "[fd00::1]:8000");
 });
 
 // The same table internal/profile's TestLANCases runs agentctl's own

@@ -44,16 +44,25 @@ step offers:
 - **Hosts:** anything `--allow` takes: `host`, `host:443`,
   `https://pypi.corp.example.com`, `10.1.2.3:8000`. Separate entries with
   spaces.
+- **A server on your network, by name** (`--allow-lan-host`),
+  `host:port`.
 - **Whole local network** (`--allow-lan`), off by default.
 
 For an internal service such as an inference endpoint:
 
 - If its hostname resolves to a public address, add the hostname.
-- If it's on your local network, add its **IP address with ports**
-  (`10.1.2.3:8000`). That one address gets through the LAN block, and the
-  rest of the LAN stays blocked. A LAN address without ports is refused.
-- Only if you can't name it by IP (its address changes, say), allow the
-  whole local network, which opens every private address on every port.
+- If it's on your local network and must be called by name (most HTTPS
+  servers: the certificate names it), use **Add a server on your network,
+  by name** with `host:port` (`llm.corp.example:443`). The address the
+  name resolves to gets through the LAN block on that port, and the rest
+  of the LAN stays blocked. Use it for names on DNS you trust: whoever
+  controls the name decides which LAN host that is.
+- If it's on your local network and can be called by address, add its
+  **IP address with ports** (`10.1.2.3:8000`). That one address gets
+  through the LAN block, and the rest of the LAN stays blocked. A LAN
+  address without ports is refused.
+- Only if neither works, allow the whole local network, which opens every
+  private address on every port.
 
 Entries you use everywhere go in the `agentctl.allow` and
 `agentctl.allowPresets` user settings, and are offered for every new

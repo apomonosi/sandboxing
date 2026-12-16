@@ -10,6 +10,13 @@
       ]
     },
     {
+      "domain": "llm.corp.example",
+      "ports": [
+        443
+      ],
+      "lan": true
+    },
+    {
       "domain": "files.pythonhosted.org",
       "ports": [
         443

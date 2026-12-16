@@ -79,6 +79,23 @@ whole LAN on any port, pass `--allow-lan`. A link-local (`169.254.x.x`,
 `fe80::`) or loopback address is refused the same way whatever its ports:
 deny-LAN never opens those.
 
+## `curl` to a LAN server fails with "tlsv1 unrecognized name"
+
+```
+curl: (35) TLS connect error: error:0A000458:SSL routines::tlsv1 unrecognized name
+```
+
+The connection got through agentctl (on the Mac, the proxy answered
+`200 Connection Established`), and the server refused it: you called it by
+IP address, so the TLS handshake carried no server name, and the server
+requires one. Call it by name, and allow that name with its port as a LAN
+server: `--allow-lan-host=llm.corp.example:443` at `create`, `agentctl
+network allow <sandbox> --allow-lan-host=llm.corp.example:443` on a
+running sandbox, or `lan: true` on the rule in a profile (see
+[Egress allowlist](profiles-and-policies.md#egress-allowlist)). A plain
+`--allow=llm.corp.example:443` isn't enough: deny-LAN refuses a hostname
+that resolves to a LAN address unless its rule is marked that way.
+
 ## Nothing in the sandbox can reach the network / `curl` fails during an agent install
 
 Run the diagnostic first — it walks every layer below and prints which one is

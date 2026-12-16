@@ -70,6 +70,8 @@ export interface CreateRequest {
   allowPresets?: string[];
   /** --allow-lan: the whole local network, on every port. */
   allowLAN?: boolean;
+  /** --allow-lan-host: a server on the local network reached by name, host:port. */
+  allowLANHosts?: string[];
 }
 
 const MAX_BUFFER = 64 * 1024 * 1024;
@@ -201,6 +203,9 @@ export class Agentctl {
     for (const p of req.allowPresets ?? []) {
       args.push(`--allow-preset=${p}`);
     }
+    for (const h of req.allowLANHosts ?? []) {
+      args.push(`--allow-lan-host=${h}`);
+    }
     if (req.allowLAN) {
       args.push("--allow-lan");
     }
@@ -233,8 +238,8 @@ export class Agentctl {
     return this.json(["network", "show", "--", name], parseNetworkDoc);
   }
 
-  networkAllow(name: string, entries: string[], presets: string[], lan: boolean): Promise<NetworkPolicyDoc> {
-    return this.json(["network", "allow", ...networkFlags(presets, lan), "--", name, ...entries], parseNetworkDoc);
+  networkAllow(name: string, entries: string[], presets: string[], lan: boolean, lanHosts: string[] = []): Promise<NetworkPolicyDoc> {
+    return this.json(["network", "allow", ...networkFlags(presets, lan, lanHosts), "--", name, ...entries], parseNetworkDoc);
   }
 
   networkRevoke(name: string, entries: string[], presets: string[], lan: boolean): Promise<NetworkPolicyDoc> {
@@ -324,8 +329,39 @@ export function allowEntryProblem(entry: string): string | undefined {
   return undefined;
 }
 
-function networkFlags(presets: string[], lan: boolean): string[] {
-  return [...presets.map((p) => `--allow-preset=${p}`), ...(lan ? ["--lan"] : [])];
+function networkFlags(presets: string[], lan: boolean, lanHosts: string[] = []): string[] {
+  return [
+    ...presets.map((p) => `--allow-preset=${p}`),
+    ...lanHosts.map((h) => `--allow-lan-host=${h}`),
+    ...(lan ? ["--lan"] : []),
+  ];
+}
+
+/**
+ * Why agentctl would refuse an --allow-lan-host entry, or undefined: it
+ * must be one host with its port(s), not a wildcard. The same rules as
+ * agentctl's lanHostRules and CheckLANLiterals.
+ */
+export function lanHostProblem(entry: string): string | undefined {
+  const problem = allowEntryProblem(entry);
+  if (problem) {
+    return problem;
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(entry)) {
+    return `${displayEntry(entry)}: give host:port, not a URL`;
+  }
+  const h = entryHost(entry);
+  if (!h || !h.hasPorts) {
+    return `${displayEntry(entry)} has no port: give host:port (e.g. ${displayEntry(entry)}:443); a LAN host is reachable only on listed ports`;
+  }
+  if (h.host.startsWith("*.")) {
+    return `${displayEntry(entry)} is a wildcard: name the one host on your network`;
+  }
+  return undefined;
+}
+
+function displayEntry(e: string): string {
+  return e.replace(/[\p{C}]/gu, "").slice(0, 80);
 }
 
 /**

@@ -122,7 +122,8 @@ export function formatPlan(plan: CreatePlan): string {
     out.push("Network: only these hosts are reachable.");
     const groups = new Map<string, string[]>();
     for (const r of plan.network.allow) {
-      const host = r.ports && r.ports.length > 0 ? `${r.domain}:${r.ports.join(",")}` : r.domain;
+      const host =
+        (r.ports && r.ports.length > 0 ? `${r.domain}:${r.ports.join(",")}` : r.domain) + (r.lan ? " (may reach the LAN)" : "");
       const g = groups.get(r.source) ?? [];
       g.push(host);
       groups.set(r.source, g);
@@ -187,6 +188,8 @@ export function userScopeValue<T>(inspected: { defaultValue?: T; globalValue?: T
 
 export interface NetworkChange {
   add: string[];
+  /** Servers on the local network, reached by name (--allow-lan-host). */
+  addLANHosts?: string[];
   addPresets: string[];
   revoke: string[];
   openLAN: boolean;
@@ -198,6 +201,9 @@ export function formatNetworkChange(ch: NetworkChange): string {
   const out: string[] = [];
   if (ch.add.length > 0) {
     out.push(`Allow: ${ch.add.map((e) => displaySafe(e)).join(", ")}`);
+  }
+  for (const h of ch.addLANHosts ?? []) {
+    out.push(`Allow LAN server by name: ${displaySafe(h)} (whatever LAN address the name resolves to, on that port)`);
   }
   for (const p of ch.addPresets) {
     out.push(`Allow preset: ${displaySafe(p)}`);

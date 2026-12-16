@@ -62,6 +62,8 @@ export interface ChangesListing {
 export interface PlanRule {
   domain: string;
   ports?: number[];
+  /** This name may reach the LAN address it resolves to, on its ports. */
+  lan?: boolean;
   source: string;
 }
 
@@ -265,6 +267,7 @@ export function parseCreatePlan(v: unknown): CreatePlan {
             }
             return p;
           }),
+          lan: bool(ro, "lan", w),
           source: str(ro, "source", w),
         };
       }),
@@ -336,6 +339,8 @@ export function parseProfileNames(v: unknown): string[] {
 export interface NetworkRule {
   domain: string;
   ports: number[];
+  /** This name may reach the LAN address it resolves to, on its ports. */
+  lan: boolean;
 }
 
 export interface NetworkPolicyDoc {
@@ -359,6 +364,7 @@ function parseRule(v: unknown, what: string): NetworkRule {
       }
       return p;
     }),
+    lan: bool(o, "lan", what),
   };
 }
 

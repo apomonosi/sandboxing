@@ -61,7 +61,7 @@ func TestJSONContract(t *testing.T) {
 		t.Fatalf("task new: %v\n%s", err, out)
 	}
 
-	if out, err := executeProvider(t, p, "network", "allow", "--allow-preset=pypi", "--", "demo", "10.1.2.3:8000"); err != nil {
+	if out, err := executeProvider(t, p, "network", "allow", "--allow-preset=pypi", "--allow-lan-host=llm.corp.example:443", "--", "demo", "10.1.2.3:8000"); err != nil {
 		t.Fatalf("network allow: %v\n%s", err, out)
 	}
 	writeDoc(t, p, dir, "network.json", "--output", "json", "network", "show", "--", "demo")
@@ -102,7 +102,7 @@ func TestExtensionArgvShapes(t *testing.T) {
 	// public host, presets.
 	out, err := run("--output=json", "create", "--plan", "--image=ubuntu", "--mount-none", "--mount-review="+project,
 		"--allow=10.1.2.3:8000", "--allow=inference.example.com:443", "--allow-preset=apt", "--allow-preset=pypi",
-		"--agent=claude", "--", "wizard")
+		"--allow-lan-host=llm.corp.example:443", "--agent=claude", "--", "wizard")
 	if err != nil {
 		t.Fatalf("wizard plan: %v\n%s", err, out)
 	}
@@ -131,6 +131,7 @@ func TestExtensionArgvShapes(t *testing.T) {
 		{"--output=json", "network", "allow", "--allow-preset=apt", "--", "demo", "10.1.2.3:8000", "pypi.org:443"},
 		{"--output=json", "network", "revoke", "--allow-preset=apt", "--", "demo", "pypi.org"},
 		{"--output=json", "network", "allow", "--lan", "--", "demo"},
+		{"--output=json", "network", "allow", "--allow-lan-host=llm.corp.example:443", "--", "demo"},
 		{"--output=json", "network", "revoke", "--lan", "--", "demo"},
 	} {
 		if out, err := run(args...); err != nil {

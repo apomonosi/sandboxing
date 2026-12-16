@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"net"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -15,22 +16,23 @@ import (
 
 func newCreateCmd() *cobra.Command {
 	var (
-		image        string
-		specFile     string
-		profiles     []string
-		allow        []string
-		allowFiles   []string
-		allowPresets []string
-		denyLAN      bool
-		allowLAN     bool
-		noNetPol     bool
-		ports        []string
-		cpuCores     int
-		memory       string
-		diskSize     string
-		agentName    string
-		pkgs         []string
-		mounts       mountFlags
+		image         string
+		specFile      string
+		profiles      []string
+		allow         []string
+		allowFiles    []string
+		allowLANHosts []string
+		allowPresets  []string
+		denyLAN       bool
+		allowLAN      bool
+		noNetPol      bool
+		ports         []string
+		cpuCores      int
+		memory        string
+		diskSize      string
+		agentName     string
+		pkgs          []string
+		mounts        mountFlags
 	)
 
 	cmd := &cobra.Command{
@@ -99,6 +101,11 @@ func newCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			lanHosts, err := lanHostRules(allowLANHosts)
+			if err != nil {
+				return err
+			}
+			flagOverrides.Network.Allow = append(flagOverrides.Network.Allow, lanHosts...)
 			flagOverrides.Network.Allow = append(flagOverrides.Network.Allow, agentSpec.AllowDomains...)
 			for _, portSpec := range ports {
 				pp, err := parsePortFlag(portSpec)
@@ -209,6 +216,14 @@ func newCreateCmd() *cobra.Command {
 					if strings.Contains(e, ",") {
 						which = "those ports"
 					}
+					host := e
+					if h, _, err := net.SplitHostPort(e); err == nil {
+						host = h
+					}
+					if net.ParseIP(host) == nil {
+						fmt.Fprintf(w, "agentctl: LAN entry %s: the LAN address %s resolves to is reachable on %s only, and deny-LAN stays on for the rest of the network.\n", e, host, which)
+						continue
+					}
 					fmt.Fprintf(w, "agentctl: allow entry %s is a LAN address; it is reachable on %s only, and deny-LAN stays on for the rest of the network.\n", e, which)
 				}
 			}
@@ -268,6 +283,7 @@ func newCreateCmd() *cobra.Command {
 	// StringArray, not StringSlice, for --allow and --allow-file: a slice
 	// flag splits its value at commas, which would cut "host:80,443" in two.
 	cmd.Flags().StringArrayVar(&allow, "allow", nil, "egress allowlist entry: \"host[:port,port]\", \"*.domain[:ports]\", or an http(s):// URL (repeatable); an IP address in a private range with ports set is permitted even under --deny-lan")
+	cmd.Flags().StringArrayVar(&allowLANHosts, "allow-lan-host", nil, "let a server on your local network be reached by name: \"host:port[,port]\" (repeatable); the address the name resolves to is reachable on those ports even under --deny-lan, so use only names whose DNS you trust")
 	cmd.Flags().StringArrayVar(&allowFiles, "allow-file", nil, "file of egress allowlist entries, one --allow value per line, # for comments (repeatable)")
 	cmd.Flags().StringSliceVar(&allowPresets, "allow-preset", nil, "allow a built-in group of hosts (package sources, git hosts, coding agents): "+strings.Join(profile.PresetNames(), ", ")+" (repeatable; \"agentctl profile presets\" lists their hosts)")
 	cmd.Flags().BoolVar(&denyLAN, "deny-lan", true, "block egress to RFC1918/link-local ranges")

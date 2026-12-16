@@ -13,7 +13,7 @@ import (
 // profile and its file, since no --allow can fix it.
 func TestCreate_LANEntryFromProfileIsNamed(t *testing.T) {
 	dir := t.TempDir()
-	prof := `apiVersion: agentctl/v1
+	prof := `apiVersion: agentctl.dev/v1
 kind: Profile
 metadata:
   name: corp
@@ -32,7 +32,7 @@ spec:
 	if err == nil {
 		t.Fatal("want the profile's port-less LAN entry refused")
 	}
-	for _, want := range []string{`profile "corp"`, path} {
+	for _, want := range []string{`comes from profile "corp"`, path, "is a LAN address"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q doesn't name %s", err, want)
 		}

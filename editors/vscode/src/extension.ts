@@ -6,6 +6,7 @@ import {
   ShowFrom,
   allowEntryProblem,
   lanEntryProblem,
+  lanHostProblem,
   ruleEntry,
   splitAllowEntries,
   validName,
@@ -569,7 +570,10 @@ async function createWizard(client: () => Agentctl, refresh: () => Promise<void>
   );
 }
 
-type EditItem = vscode.QuickPickItem & { kind_?: "current" | "entry" | "preset" | "add" | "lan"; value?: string };
+type EditItem = vscode.QuickPickItem & {
+  kind_?: "current" | "entry" | "preset" | "add" | "addlan" | "lan";
+  value?: string;
+};
 
 /**
  * Changes an existing sandbox's allowlist: what's checked stays or is
@@ -589,7 +593,13 @@ async function editNetwork(c: Agentctl, name: string): Promise<void> {
   const suggested = s.allow.filter((e) => !current.includes(e));
   const items: EditItem[] = [
     { label: "Allowed now (uncheck to revoke)", kind: vscode.QuickPickItemKind.Separator },
-    ...current.map((e) => ({ label: displaySafe(e), picked: true, kind_: "current" as const, value: e })),
+    ...cur.allow.map((r) => ({
+      label: displaySafe(ruleEntry(r)),
+      description: r.lan ? "may reach the LAN address this name resolves to" : undefined,
+      picked: true,
+      kind_: "current" as const,
+      value: ruleEntry(r),
+    })),
     { label: "Add", kind: vscode.QuickPickItemKind.Separator },
     ...suggested.map((e) => {
       const problem = lanEntryProblem(e, true);
@@ -610,9 +620,15 @@ async function editNetwork(c: Agentctl, name: string): Promise<void> {
     { label: "$(add) Add hosts…", description: "host, host:port, 10.1.2.3:8000, https://url", kind_: "add" as const },
     { label: "Local network", kind: vscode.QuickPickItemKind.Separator },
     {
+      label: "$(add) Add a server on your network, by name…",
+      description: "llm.corp.example:443",
+      detail: "For a LAN server called by name (TLS checks it). The rest of the LAN stays blocked.",
+      kind_: "addlan" as const,
+    },
+    {
       label: "$(warning) Whole local network",
       description: cur.denyLAN ? "blocked now" : "REACHABLE now",
-      detail: "Every private address, every port. To reach one machine, add it as IP:port instead.",
+      detail: "Every private address, every port. To reach one machine, add it by name or as IP:port instead.",
       picked: !cur.denyLAN,
       kind_: "lan" as const,
     },
@@ -647,6 +663,14 @@ async function editNetwork(c: Agentctl, name: string): Promise<void> {
     }
     add = [...new Set([...add, ...splitAllowEntries(typed)])].filter((e) => !current.includes(e));
   }
+  let addLANHosts: string[] = [];
+  if (picked.some((i) => i.kind_ === "addlan")) {
+    const typed = await askLANHosts();
+    if (typed === undefined) {
+      return;
+    }
+    addLANHosts = typed;
+  }
   const refused = add.map((e) => lanEntryProblem(e, !lanWanted)).filter((p) => p !== undefined);
   if (refused.length > 0) {
     void vscode.window.showErrorMessage(refused.join("\n"));
@@ -654,12 +678,12 @@ async function editNetwork(c: Agentctl, name: string): Promise<void> {
   }
   const openLAN = lanWanted && cur.denyLAN;
   const closeLAN = !lanWanted && !cur.denyLAN;
-  if (add.length === 0 && addPresets.length === 0 && revoke.length === 0 && !openLAN && !closeLAN) {
+  if (add.length === 0 && addLANHosts.length === 0 && addPresets.length === 0 && revoke.length === 0 && !openLAN && !closeLAN) {
     return;
   }
   const ok = await vscode.window.showWarningMessage(
     `Change ${displaySafe(name)}'s network access?`,
-    { modal: true, detail: formatNetworkChange({ add, addPresets, revoke, openLAN, closeLAN }) },
+    { modal: true, detail: formatNetworkChange({ add, addLANHosts, addPresets, revoke, openLAN, closeLAN }) },
     "Apply",
   );
   if (ok !== "Apply") {
@@ -672,8 +696,8 @@ async function editNetwork(c: Agentctl, name: string): Promise<void> {
       const d = await c.networkRevoke(name, revoke, [], closeLAN);
       output.appendLine(`${name}: revoked ${d.removed.map(ruleEntry).join(" ")}${closeLAN ? " (local network blocked)" : ""}`);
     }
-    if (add.length > 0 || addPresets.length > 0 || openLAN) {
-      const d = await c.networkAllow(name, add, addPresets, openLAN);
+    if (add.length > 0 || addLANHosts.length > 0 || addPresets.length > 0 || openLAN) {
+      const d = await c.networkAllow(name, add, addPresets, openLAN, addLANHosts);
       output.appendLine(`${name}: allowed ${d.added.map(ruleEntry).join(" ")}${openLAN ? " (local network opened)" : ""}`);
     }
   });
@@ -684,6 +708,30 @@ interface NetworkChoice {
   allow: string[];
   allowPresets: string[];
   allowLAN: boolean;
+  /** Servers on the local network, reached by name: --allow-lan-host. */
+  allowLANHosts?: string[];
+}
+
+/**
+ * Asks for LAN servers to reach by name, host:port each. undefined if
+ * cancelled.
+ */
+async function askLANHosts(): Promise<string[] | undefined> {
+  const typed = await vscode.window.showInputBox({
+    title: "Servers on your network, by name",
+    prompt:
+      "host:port, separated by spaces. The sandbox may reach whatever LAN address the name resolves to, on that port only, so use names whose DNS you trust.",
+    placeHolder: "llm.corp.example:443",
+    ignoreFocusOut: true,
+    validateInput: (v) => {
+      const entries = splitAllowEntries(v);
+      if (entries.length === 0) {
+        return "give at least one host:port";
+      }
+      return entries.map(lanHostProblem).find((p) => p !== undefined);
+    },
+  });
+  return typed === undefined ? undefined : splitAllowEntries(typed);
 }
 
 /** The profile to create with: "" for agentctl's default. */
@@ -704,7 +752,7 @@ async function pickProfile(c: Agentctl): Promise<string | undefined> {
   return pick?.value;
 }
 
-type NetItem = vscode.QuickPickItem & { kind_?: "preset" | "entry" | "add" | "lan"; value?: string };
+type NetItem = vscode.QuickPickItem & { kind_?: "preset" | "entry" | "add" | "lanhost" | "addlan" | "lan"; value?: string };
 
 /**
  * Which hosts the sandbox may reach, beyond its profile and agent:
@@ -750,10 +798,23 @@ async function pickNetwork(c: Agentctl, prev: NetworkChoice, agent: string | und
       kind_: "add" as const,
     },
     { label: "Local network", kind: vscode.QuickPickItemKind.Separator },
+    ...(prev.allowLANHosts ?? []).map((h) => ({
+      label: h,
+      description: "server on your network, by name",
+      picked: true,
+      kind_: "lanhost" as const,
+      value: h,
+    })),
+    {
+      label: "$(add) Add a server on your network, by name…",
+      description: "llm.corp.example:443",
+      detail: "For a LAN server called by name (TLS checks it). The rest of the LAN stays blocked.",
+      kind_: "addlan" as const,
+    },
     {
       label: "$(warning) Whole local network (--allow-lan)",
       description: "every private address, every port",
-      detail: "Only for an internal host you can't name by IP. To reach one machine, add it as IP:port instead.",
+      detail: "Every private address, every port. To reach one machine, add it by name or as IP:port instead.",
       picked: prev.allowLAN,
       kind_: "lan" as const,
     },
@@ -773,7 +834,15 @@ async function pickNetwork(c: Agentctl, prev: NetworkChoice, agent: string | und
     allowPresets: picked.filter((i) => i.kind_ === "preset").map((i) => i.value!),
     allow: picked.filter((i) => i.kind_ === "entry").map((i) => i.value!),
     allowLAN: picked.some((i) => i.kind_ === "lan"),
+    allowLANHosts: picked.filter((i) => i.kind_ === "lanhost").map((i) => i.value!),
   };
+  if (picked.some((i) => i.kind_ === "addlan")) {
+    const typed = await askLANHosts();
+    if (typed === undefined) {
+      return undefined;
+    }
+    choice.allowLANHosts = [...new Set([...(choice.allowLANHosts ?? []), ...typed])];
+  }
   if (picked.some((i) => i.kind_ === "add")) {
     const typed = await vscode.window.showInputBox({
       title: "Add hosts",
