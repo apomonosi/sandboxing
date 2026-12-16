@@ -110,10 +110,13 @@ for the whole branch:
 1. In the guest: `git bundle create - <base>..agent/<task>`, streamed
    to the host over `exec` stdout. That is the existing stdio channel, so
    no new channel opens.
-2. On the host: `git bundle verify`, then
-   `git fetch <bundle> agent/<task>:refs/agentctl/<sandbox>/<task>`
-   with `transfer.fsckObjects=true` (reject malformed objects) and
-   `--no-recurse-submodules`.
+2. On the host: `git bundle verify`, then a two-step import, because git
+   doesn't fsck a fetch straight from a bundle (Phase 0, spike 1). First
+   unbundle into a temporary bare repository that borrows the host
+   repository's objects through `objects/info/alternates`. Then
+   `git fetch file://<tmp> import:refs/agentctl/<sandbox>/<task>` with
+   `fetch.fsckObjects=true`, so malformed objects such as a tree entry
+   named `.git` are rejected, and `--no-recurse-submodules`.
 3. Nothing else happens. No checkout, no merge, no change to `HEAD` or the
    working tree. The user then merges, rebases or cherry-picks that ref
    like any remote branch, or uses `agentctl changes merge` (`--ff-only`).
@@ -261,6 +264,11 @@ Three options, in order of how much new trust they need:
   not in the extension, so CLI users get them too.
 - `mountPolicy.allowWritable` (org can forbid Live mode / writable mounts)
   and `mountPolicy.protectedPaths` (extends the built-in list).
+- **Terminal escape filter:** when `shell` or `exec -t` gives the guest a
+  TTY, agentctl puts a local pty between the backend command and the
+  user's terminal, copies guest output through a filter that drops OSC 52
+  and every OSC not on an allowlist, and relays window resizes (Phase 0,
+  spike 2). Unix hosts first.
 - **Git-config check on writable mounts:** on `start` and `status`, read
   `.git/config` in each writable mount (and the worktree `config.worktree`)
   and warn if it sets `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`,
@@ -320,6 +328,85 @@ gap against Dev Containers is that the agent vendors' extensions can't run
 chat UI is a terminal until Phase 3. Phases 1–2 are moderate work, mostly
 CLI plumbing and a standard tree-view/diff extension, with no change to
 the enforcement core.
+
+## Phase 0 results (2026-12-16)
+
+Run in a cloud container without KVM, so no Incus or Lima guest could
+boot. Git behaviour was tested locally, backend and VS Code behaviour were
+read from their source, and what needs a real VM is marked as not run.
+
+### 1. Bundle round trip: works, but fsck needs a two-step import
+
+- A bundle of guest commits, streamed over a pipe and fetched into a host
+  repository, brought exactly the commits (binary files intact) and
+  nothing else. `HEAD` and the working tree were unchanged, the guest's
+  `core.fsmonitor` and hooks did not cross, and no host code ran.
+- **`transfer.fsckObjects`/`fetch.fsckObjects` are not applied to a fetch
+  from a bundle** (git 2.43). A bundle with a tree entry named `.git`
+  (the classic checkout-time attack) was accepted. Fix, tested: unbundle
+  into a temporary bare repository whose `objects/info/alternates` points
+  at the host repository's objects (so the bundle's base commit resolves),
+  then fetch from it over `file://`. That path goes through `index-pack`
+  with fsck: the malicious bundle was rejected (`fsck error in packed
+  object`) and a clean one accepted. fsck only checks objects the host
+  doesn't already have, so the import never trusts an earlier unchecked
+  fetch.
+- **Binary safety (source reading):** agentctl's runner copies stdout
+  untouched. `incus exec` is non-interactive unless stdin *and* stdout are
+  terminals; `limactl shell` adds `ssh -t` only when stdout is a terminal.
+  So `changes fetch`, which reads into a file, gets no TTY. Caveat: Lima
+  runs commands through a login shell, so a guest `~/.profile` that prints
+  corrupts the stream. That is not a security problem (the stream is
+  untrusted anyway), but `changes fetch` must report a failed `git bundle
+  verify` clearly. Not yet confirmed against a live guest.
+
+### 2. VS Code terminal: the sandbox can read and write the host clipboard
+
+Read from VS Code `main` (`ae4751cb`), not yet confirmed in a running
+VS Code.
+
+- **OSC 52 (high).** VS Code loads xterm.js's clipboard addon with
+  `readText`/`writeText` wired straight to the system clipboard, and no
+  setting gates it. A process printing `ESC ] 52 ; c ; ? BEL` gets the
+  host clipboard typed back into its own input; any other payload
+  replaces the clipboard. That is a host-to-guest leak (passwords, tokens)
+  and a guest-to-host write, from any program in the sandbox, with no
+  click. This affects `agentctl shell` run in VS Code's terminal today,
+  and some other terminal emulators.
+  **Mitigation (added to Phase 1):** when agentctl gives a guest a TTY
+  (`shell`, `exec -t`), it puts a local pty between the backend and the
+  user's terminal and filters guest output: OSC 52 always dropped; only an
+  allowlist of harmless OSCs (window title, colours, hyperlinks with
+  `http`/`https` targets, progress) passed. This protects every terminal,
+  not just VS Code's.
+- **Links (lower).** `terminal.integrated.allowedLinkSchemes` defaults to
+  `file`, `http`, `https`, `mailto`, `vscode`, `vscode-insiders`.
+  `vscode://<extension>/…` calls extension URI handlers on the host. These
+  need a click, and plain text is linkified without OSC 8, so filtering
+  can't remove them all. Docs: treat links printed by a sandbox like links
+  in an email.
+- **Shell integration (OSC 633, low).** Command and environment reports
+  count as trusted only with a per-terminal nonce. agentctl never forwards
+  the host environment, so the guest never learns it.
+
+### 3. Claude Code extension via `claudeProcessWrapper`: still blocked
+
+The extension itself (a Marketplace download) was not reachable from
+here. Its protocol, from `@anthropic-ai/claude-agent-sdk` 0.3.348, shows
+the CLI **sends requests to the host side**: `mcp_message` (calls into any
+in-process MCP server the extension registered), `hook_callback`,
+`can_use_tool`, `elicitation` and user-dialog requests. A compromised
+guest CLI can invoke any of the extension's in-process tools with
+arguments of its choosing. Option 3 stays off until those tools are
+known. To find out, on a machine with the extension: point
+`claudeProcessWrapper` at a script that logs stdin and stdout and then
+`exec "$@"`. The `initialize` message lists `sdkMcpServers` and hooks, and
+a `tools/list` over `mcp_message` lists their tools. Repeat on every
+extension release.
+
+### 4. Overlayfs over the read-only mount: not run
+
+Needs a VM. Only matters for non-git projects; `rsync` is the fallback.
 
 ## Decisions taken
 
