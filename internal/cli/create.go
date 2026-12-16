@@ -174,7 +174,7 @@ func newCreateCmd() *cobra.Command {
 			if !unrestricted {
 				lanEntries, err = profile.CheckLANLiterals(policy.Network.AllowRules(), policy.Network.DenyLAN)
 				if err != nil {
-					return err
+					return lanEntryOrigin(err, profileNames, profileDirFlag(cmd))
 				}
 			}
 

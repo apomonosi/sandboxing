@@ -505,13 +505,15 @@ async function createWizard(client: () => Agentctl, refresh: () => Promise<void>
   }
 
   const c = client();
-  const profile = await pickProfile(c);
+  let profile = await pickProfile(c);
   if (profile === undefined) {
     return;
   }
 
   // Network access: asked until agentctl accepts the entries, so a typo
-  // sends you back to the list rather than out of the wizard.
+  // sends you back to the list rather than out of the wizard. An entry
+  // from the profile can't be fixed there, so the profile can be changed
+  // too.
   const netKey = `network:${project}`;
   let net = state.get<NetworkChoice>(netKey) ?? { allow: s.allow, allowPresets: s.allowPresets, allowLAN: false };
   let req: CreateRequest;
@@ -531,8 +533,15 @@ async function createWizard(client: () => Agentctl, refresh: () => Promise<void>
         displaySafe(e instanceof Error ? e.message : String(e), 600),
         { modal: true },
         "Edit Network Access",
+        "Choose Another Profile",
       );
-      if (again !== "Edit Network Access") {
+      if (again === "Choose Another Profile") {
+        const other = await pickProfile(c);
+        if (other === undefined) {
+          return;
+        }
+        profile = other;
+      } else if (again !== "Edit Network Access") {
         return;
       }
     }
