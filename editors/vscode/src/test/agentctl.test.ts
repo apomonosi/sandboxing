@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
-import { Agentctl, AgentctlError, SUPPORTED_JSON_SCHEMA } from "../agentctl";
+import { Agentctl, AgentctlError, SUPPORTED_JSON_SCHEMA, allowEntryProblem, splitAllowEntries } from "../agentctl";
 
 // A stand-in agentctl: logs its argv, prints $STUB_STDOUT's file, exits
 // with $STUB_EXIT.
@@ -125,4 +125,43 @@ test("agent terminal argv", () => {
   ]);
   assert.throws(() => c.agentTerminalArgs("demo", "relative/dir", ["claude"]), /absolute/);
   assert.throws(() => c.agentTerminalArgs("demo", "/w", []), /no agent command/);
+});
+
+test("network flags", () => {
+  assert.deepEqual(
+    Agentctl.createArgs({
+      name: "demo",
+      image: "i",
+      project: "/p",
+      mode: "review",
+      agent: "claude",
+      allow: ["inference.corp.example.com:443", "10.1.2.3:8000"],
+      allowPresets: ["apt", "pypi"],
+      allowLAN: true,
+    }),
+    [
+      "create",
+      "--image=i",
+      "--mount-none",
+      "--mount-review=/p",
+      "--allow=inference.corp.example.com:443",
+      "--allow=10.1.2.3:8000",
+      "--allow-preset=apt",
+      "--allow-preset=pypi",
+      "--allow-lan",
+      "--agent=claude",
+      "--",
+      "demo",
+    ],
+  );
+});
+
+test("allow entries as typed", () => {
+  assert.deepEqual(splitAllowEntries("  a.example.com:80,443\n10.0.0.5:8000  https://x.example.com/simple "), [
+    "a.example.com:80,443",
+    "10.0.0.5:8000",
+    "https://x.example.com/simple",
+  ]);
+  assert.match(allowEntryProblem("--allow-lan") ?? "", /can't start with/);
+  assert.equal(allowEntryProblem("10.0.0.5:8000"), undefined);
 });

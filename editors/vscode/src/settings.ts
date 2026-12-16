@@ -6,6 +6,8 @@ export interface Settings {
   path: string;
   provider: string;
   defaultImage: string;
+  allow: string[];
+  allowPresets: string[];
   agentCommands: Record<string, string[]>;
   refreshSeconds: number;
 }
@@ -32,6 +34,8 @@ export function readSettings(): Settings {
     path: checkBinary(bin),
     provider: userScopeValue(c.inspect<string>("provider"), ""),
     defaultImage: userScopeValue(c.inspect<string>("defaultImage"), "").trim(),
+    allow: strings(userScopeValue(c.inspect<unknown>("allow"), [])),
+    allowPresets: strings(userScopeValue(c.inspect<unknown>("allowPresets"), [])),
     agentCommands: checkAgents(agents),
     refreshSeconds: Math.max(0, Number(userScopeValue(c.inspect<number>("refreshSeconds"), 15)) || 0),
   };
@@ -62,4 +66,8 @@ function checkAgents(v: unknown): Record<string, string[]> {
     }
   }
   return Object.keys(out).length > 0 ? out : DEFAULT_AGENTS;
+}
+
+function strings(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim()) : [];
 }

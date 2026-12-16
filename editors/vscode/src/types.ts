@@ -290,3 +290,45 @@ export function parseCreatePlan(v: unknown): CreatePlan {
     },
   };
 }
+
+export interface Preset {
+  name: string;
+  description: string;
+  allow: { domain: string; ports: number[] }[];
+}
+
+export function parsePresets(v: unknown): Preset[] {
+  if (!Array.isArray(v)) {
+    throw new SchemaError("profile presets isn't an array");
+  }
+  return v.map((x, i) => {
+    const w = `presets[${i}]`;
+    const o = obj(x, w);
+    return {
+      name: str(o, "name", w),
+      description: str(o, "description", w),
+      allow: arr(o, "allow", w, (r, rw) => {
+        const ro = obj(r, rw);
+        return {
+          domain: str(ro, "domain", rw),
+          ports: arr(ro, "ports", rw, (p, pw) => {
+            if (typeof p !== "number") {
+              throw new SchemaError(`${pw} isn't a number`);
+            }
+            return p;
+          }),
+        };
+      }),
+    };
+  });
+}
+
+export function parseProfileNames(v: unknown): string[] {
+  if (v === null) {
+    return [];
+  }
+  if (!Array.isArray(v)) {
+    throw new SchemaError("profile list isn't an array");
+  }
+  return v.map((x, i) => strItem(x, `profiles[${i}]`));
+}

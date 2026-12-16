@@ -9,11 +9,14 @@ import {
   ChangesListing,
   CreatePlan,
   Instance,
+  Preset,
   VersionInfo,
   parseChangesListing,
   parseCreatePlan,
   parseInstance,
   parseInstances,
+  parsePresets,
+  parseProfileNames,
   parseVersion,
 } from "./types";
 
@@ -58,6 +61,12 @@ export interface CreateRequest {
   mode: "review" | "live" | "isolated";
   agent?: string;
   profiles?: string[];
+  /** Egress allow entries, in --allow's forms (host[:ports], IP[:ports], URL). */
+  allow?: string[];
+  /** Built-in allow presets (apt, pypi, ...). */
+  allowPresets?: string[];
+  /** --allow-lan: the whole local network, on every port. */
+  allowLAN?: boolean;
 }
 
 const MAX_BUFFER = 64 * 1024 * 1024;
@@ -183,6 +192,15 @@ export class Agentctl {
         args.push("--mount-none");
         break;
     }
+    for (const a of req.allow ?? []) {
+      args.push(`--allow=${a}`);
+    }
+    for (const p of req.allowPresets ?? []) {
+      args.push(`--allow-preset=${p}`);
+    }
+    if (req.allowLAN) {
+      args.push("--allow-lan");
+    }
     if (req.agent) {
       args.push(`--agent=${req.agent}`);
     }
@@ -198,6 +216,14 @@ export class Agentctl {
 
   create(req: CreateRequest): Promise<RunResult> {
     return this.run(Agentctl.createArgs(req));
+  }
+
+  presets(): Promise<Preset[]> {
+    return this.json(["profile", "presets"], parsePresets);
+  }
+
+  profiles(): Promise<string[]> {
+    return this.json(["profile", "list"], parseProfileNames);
   }
 
   changes(name: string): Promise<ChangesListing> {
@@ -262,4 +288,23 @@ export function firstLines(s: string, n = 6): string {
     .map((l) => l.trim())
     .filter((l) => l !== "");
   return lines.slice(0, n).join("\n");
+}
+
+/**
+ * Splits what the user typed into allow entries: whitespace separates
+ * entries, since a comma is part of one ("host:80,443").
+ */
+export function splitAllowEntries(text: string): string[] {
+  return text.split(/\s+/).filter((e) => e !== "");
+}
+
+/** Why an allow entry can't be passed on, or undefined if it can. */
+export function allowEntryProblem(entry: string): string | undefined {
+  if (entry.startsWith("-")) {
+    return `${entry}: an entry can't start with "-"`;
+  }
+  if (/[\u0000-\u001f\u007f]/.test(entry)) {
+    return "control characters aren't allowed";
+  }
+  return undefined;
 }

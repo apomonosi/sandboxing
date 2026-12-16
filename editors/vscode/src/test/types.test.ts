@@ -8,6 +8,8 @@ import {
   parseCreatePlan,
   parseInstance,
   parseInstances,
+  parsePresets,
+  parseProfileNames,
   parseVersion,
 } from "../types";
 
@@ -25,6 +27,8 @@ const parsers: Record<string, (v: unknown) => unknown> = {
   "plan-live.json": parseCreatePlan,
   "changes.json": parseChangesListing,
   "changes-empty.json": parseChangesListing,
+  "presets.json": parsePresets,
+  "profiles.json": parseProfileNames,
 };
 
 // The documents agentctl itself printed: the checked-in copies, and in
@@ -86,4 +90,9 @@ test("rejects documents of the wrong shape", () => {
     SchemaError,
   );
   assert.throws(() => parseVersion({ version: "1", jsonSchema: "1" }), SchemaError);
+});
+
+test("presets fixture has apt and pypi", () => {
+  const names = parsePresets(load(FIXTURES, "presets.json")).map((p) => p.name);
+  assert.ok(names.includes("apt") && names.includes("pypi"), names.join(","));
 });

@@ -13,8 +13,8 @@ can't do either.
   [mode](cli-reference.md#agentctl-list-alias-ls-agentctl-status-name)
   (`review`, `live`, `isolated`) and network confinement result. Start,
   stop, delete, open a shell.
-- **Open This Folder in a Sandbox.** Asks for a name, a mode, an agent and
-  an image, then shows what the sandbox will get (`create --plan`) before
+- **Open This Folder in a Sandbox.** Asks for a name, a mode, an agent, an
+  image, a profile and network access, then shows what the sandbox will get (`create --plan`) before
   creating it: every host it may reach, grouped by what added it (the
   agent, a preset, the profile), whether the local network is blocked, and
   which host directories it sees and whether it can write to them.
@@ -27,6 +27,36 @@ can't do either.
   refreshed every 15 seconds while the view is open. Click a file for a
   diff. *Fetch Branch* and *Merge into Current Branch* bring commits out;
   uncommitted files can be accepted one by one or discarded in the sandbox.
+
+### Network access
+
+Everything a sandbox may reach is decided when it's created; agentctl
+can't widen an existing sandbox's allowlist (create a new one). The
+wizard's *Network access* step offers:
+
+- **Presets:** `apt`, `pypi`, `npm`, `github` and the other built-in groups
+  (`agentctl profile presets`). The chosen agent's own hosts are added
+  without asking.
+- **Hosts:** anything `--allow` takes: `host`, `host:443`,
+  `https://pypi.corp.example.com`, `10.1.2.3:8000`. Separate entries with
+  spaces.
+- **Whole local network** (`--allow-lan`), off by default.
+
+For an internal service such as an inference endpoint:
+
+- If its hostname resolves to a public address, add the hostname.
+- If it's on your local network, add its **IP address with ports**
+  (`10.1.2.3:8000`). That one address gets through the LAN block, and the
+  rest of the LAN stays blocked. A LAN address without ports is refused.
+- Only if you can't name it by IP (its address changes, say), allow the
+  whole local network, which opens every private address on every port.
+
+Entries you use everywhere go in the `agentctl.allow` and
+`agentctl.allowPresets` user settings, and are offered for every new
+sandbox; the extension also remembers each folder's last choice. An
+organisation can ship a profile with its internal hosts already allowed
+and choose it in the wizard's *Profile* step. Check the plan dialog before
+you confirm: it lists every reachable host and what added it.
 
 Review mode is the default and the one to use: see [Review Mode](review-mode.md)
 for how it works underneath.
@@ -58,6 +88,8 @@ Set `agentctl.path` in your **user** settings if `agentctl` isn't on `PATH`.
 | `agentctl.path` | `agentctl` | The binary: a name on `PATH` or an absolute path |
 | `agentctl.provider` | (agentctl's own config) | Passed as `--provider` |
 | `agentctl.defaultImage` | (asked) | Image for new sandboxes |
+| `agentctl.allow` | none | Allow entries offered for every new sandbox, e.g. `["10.1.2.3:8000", "inference.corp.example.com:443"]` |
+| `agentctl.allowPresets` | none | Presets offered for every new sandbox, e.g. `["apt", "pypi"]` |
 | `agentctl.agentCommands` | `claude`, `codex`, … | The command an agent terminal runs, per agent, as an argument list |
 | `agentctl.refreshSeconds` | `15` | Sandbox Changes refresh interval; `0` for manual |
 

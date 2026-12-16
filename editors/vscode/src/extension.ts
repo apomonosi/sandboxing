@@ -1,9 +1,9 @@
 import * as vscode from "vscode";
-import { Agentctl, AgentctlError, CreateRequest, ShowFrom, validName } from "./agentctl";
+import { Agentctl, AgentctlError, CreateRequest, ShowFrom, allowEntryProblem, splitAllowEntries, validName } from "./agentctl";
 import { displaySafe, formatPlan, protectedFiles, suggestName } from "./present";
 import { readSettings } from "./settings";
 import { ChangesTree, Node, SandboxTree } from "./trees";
-import { ChangesListing, Task } from "./types";
+import { ChangesListing, CreatePlan, Task } from "./types";
 
 const SCHEME = "agentctl-review";
 
@@ -133,7 +133,7 @@ export function activate(context: vscode.ExtensionContext): void {
     t.show();
   });
 
-  register("agentctl.create", () => createWizard(client, refresh));
+  register("agentctl.create", () => createWizard(client, refresh, context.workspaceState));
 
   register("agentctl.newTask", async (n: Node) => {
     const name = sandboxOf(n);
@@ -425,7 +425,7 @@ class AgentTerminals implements vscode.Disposable {
   }
 }
 
-async function createWizard(client: () => Agentctl, refresh: () => Promise<void>): Promise<void> {
+async function createWizard(client: () => Agentctl, refresh: () => Promise<void>, state: vscode.Memento): Promise<void> {
   requireTrust();
   const folders = vscode.workspace.workspaceFolders ?? [];
   const folder =
@@ -493,9 +493,40 @@ async function createWizard(client: () => Agentctl, refresh: () => Promise<void>
     }
   }
 
-  const req: CreateRequest = { name, image, project, mode: mode.value, agent };
   const c = client();
-  const plan = await c.plan(req);
+  const profile = await pickProfile(c);
+  if (profile === undefined) {
+    return;
+  }
+
+  // Network access: asked until agentctl accepts the entries, so a typo
+  // sends you back to the list rather than out of the wizard.
+  const netKey = `network:${project}`;
+  let net = state.get<NetworkChoice>(netKey) ?? { allow: s.allow, allowPresets: s.allowPresets, allowLAN: false };
+  let req: CreateRequest;
+  let plan: CreatePlan;
+  for (;;) {
+    const picked = await pickNetwork(c, net, agent);
+    if (!picked) {
+      return;
+    }
+    net = picked;
+    req = { name, image, project, mode: mode.value, agent, profiles: profile ? [profile] : [], ...net };
+    try {
+      plan = await c.plan(req);
+      break;
+    } catch (e) {
+      const again = await vscode.window.showErrorMessage(
+        displaySafe(e instanceof Error ? e.message : String(e), 600),
+        { modal: true },
+        "Edit Network Access",
+      );
+      if (again !== "Edit Network Access") {
+        return;
+      }
+    }
+  }
+  await state.update(netKey, net);
   const ok = await vscode.window.showWarningMessage(
     `Create sandbox ${displaySafe(name)}?`,
     { modal: true, detail: formatPlan(plan) },
@@ -516,6 +547,113 @@ async function createWizard(client: () => Agentctl, refresh: () => Promise<void>
       ? `Sandbox ${name} is ready. Start a task from the Sandbox Changes view.`
       : `Sandbox ${name} is ready. Open a shell from the Sandboxes view.`,
   );
+}
+
+interface NetworkChoice {
+  allow: string[];
+  allowPresets: string[];
+  allowLAN: boolean;
+}
+
+/** The profile to create with: "" for agentctl's default. */
+async function pickProfile(c: Agentctl): Promise<string | undefined> {
+  let names: string[] = [];
+  try {
+    names = await c.profiles();
+  } catch {
+    return "";
+  }
+  const pick = await vscode.window.showQuickPick(
+    [
+      { label: "Default", description: "agentctl's configured default profile", value: "" },
+      ...names.map((n) => ({ label: displaySafe(n), value: n })),
+    ],
+    { title: "Profile", placeHolder: "Profiles set resources, mounts and a base allowlist; your organisation may ship its own" },
+  );
+  return pick?.value;
+}
+
+type NetItem = vscode.QuickPickItem & { kind_?: "preset" | "entry" | "add" | "lan"; value?: string };
+
+/**
+ * Which hosts the sandbox may reach, beyond its profile and agent:
+ * presets, single entries, and (with a warning) the whole local network.
+ */
+async function pickNetwork(c: Agentctl, prev: NetworkChoice, agent: string | undefined): Promise<NetworkChoice | undefined> {
+  let presets: { name: string; description: string }[] = [];
+  try {
+    presets = await c.presets();
+  } catch {
+    // An older agentctl, or none: entries still work.
+  }
+  const s = readSettings();
+  const entries = [...new Set([...s.allow, ...prev.allow])];
+  const items: NetItem[] = [
+    { label: "Presets", kind: vscode.QuickPickItemKind.Separator },
+    ...presets
+      .filter((p) => p.name !== agent)
+      .map((p) => ({
+        label: p.name,
+        description: displaySafe(p.description, 120),
+        picked: prev.allowPresets.includes(p.name),
+        kind_: "preset" as const,
+        value: p.name,
+      })),
+    { label: "Hosts", kind: vscode.QuickPickItemKind.Separator },
+    ...entries.map((e) => ({ label: e, picked: prev.allow.includes(e), kind_: "entry" as const, value: e })),
+    {
+      label: "$(add) Add hosts…",
+      description: "host, host:port, 10.1.2.3:8000, https://url",
+      kind_: "add" as const,
+    },
+    { label: "Local network", kind: vscode.QuickPickItemKind.Separator },
+    {
+      label: "$(warning) Whole local network (--allow-lan)",
+      description: "every private address, every port",
+      detail: "Only for an internal host you can't name by IP. To reach one machine, add it as IP:port instead.",
+      picked: prev.allowLAN,
+      kind_: "lan" as const,
+    },
+  ];
+  const picked = await vscode.window.showQuickPick(items, {
+    canPickMany: true,
+    title: "Network access",
+    placeHolder: agent
+      ? `Everything else is blocked. ${agent}'s own hosts are added for you.`
+      : "Everything not listed is blocked.",
+    ignoreFocusOut: true,
+  });
+  if (!picked) {
+    return undefined;
+  }
+  const choice: NetworkChoice = {
+    allowPresets: picked.filter((i) => i.kind_ === "preset").map((i) => i.value!),
+    allow: picked.filter((i) => i.kind_ === "entry").map((i) => i.value!),
+    allowLAN: picked.some((i) => i.kind_ === "lan"),
+  };
+  if (picked.some((i) => i.kind_ === "add")) {
+    const typed = await vscode.window.showInputBox({
+      title: "Add hosts",
+      prompt:
+        "Separate entries with spaces. A machine on your local network: its IP address with ports (10.1.2.3:8000) keeps the rest of the LAN blocked.",
+      placeHolder: "inference.corp.example.com:443 10.1.2.3:8000 https://pypi.corp.example.com",
+      ignoreFocusOut: true,
+      validateInput: (v) => {
+        for (const e of splitAllowEntries(v)) {
+          const p = allowEntryProblem(e);
+          if (p) {
+            return p;
+          }
+        }
+        return undefined;
+      },
+    });
+    if (typed === undefined) {
+      return undefined;
+    }
+    choice.allow = [...new Set([...choice.allow, ...splitAllowEntries(typed)])];
+  }
+  return choice;
 }
 
 function withProgress<T>(title: string, fn: () => Promise<T>): Thenable<T> {

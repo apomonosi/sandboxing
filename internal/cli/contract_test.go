@@ -28,7 +28,9 @@ func TestJSONContract(t *testing.T) {
 	p := localGuest{fake.New()}
 
 	docs := map[string][]string{
-		"version.json": {"--output", "json", "version"},
+		"version.json":  {"--output", "json", "version"},
+		"presets.json":  {"--output", "json", "profile", "presets"},
+		"profiles.json": {"--output", "json", "profile", "list"},
 		"plan-review.json": {"--output", "json", "create", "demo", "--image=ubuntu", "--plan", "--agent=claude",
 			"--allow-preset=apt", "--allow=example.com:443", "--port=8080:80", "--mount-none", "--mount-review", project},
 		"plan-live.json": {"--output", "json", "create", "live", "--image=ubuntu", "--plan", "--mount-only", t.TempDir() + ":w"},
@@ -91,6 +93,29 @@ func TestExtensionArgvShapes(t *testing.T) {
 	if out, err := run("create", "--image=ubuntu", "--mount-none", "--mount-review="+project, "--", "demo"); err != nil {
 		t.Fatalf("create: %v\n%s", err, out)
 	}
+	// The create wizard's network step: a LAN host by IP and port, a
+	// public host, presets.
+	out, err := run("--output=json", "create", "--plan", "--image=ubuntu", "--mount-none", "--mount-review="+project,
+		"--allow=10.1.2.3:8000", "--allow=inference.example.com:443", "--allow-preset=apt", "--allow-preset=pypi",
+		"--agent=claude", "--", "wizard")
+	if err != nil {
+		t.Fatalf("wizard plan: %v\n%s", err, out)
+	}
+	var pl createPlan
+	if err := json.Unmarshal([]byte(out), &pl); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range pl.Network.Allow {
+		got[r.Domain] = r.Source
+	}
+	if got["10.1.2.3"] != "allow" || got["inference.example.com"] != "allow" || got["archive.ubuntu.com"] != "preset:apt" || got["pypi.org"] != "preset:pypi" || !pl.Network.DenyLAN {
+		t.Errorf("wizard plan network = %+v", pl.Network)
+	}
+	if out, err := run("create", "--plan", "--image=ubuntu", "--mount-none", "--allow=10.1.2.3", "--", "x"); err == nil {
+		t.Errorf("a LAN address without ports: want an error\n%s", out)
+	}
+
 	for _, args := range [][]string{
 		{"start", "--", "demo"},
 		{"--output=json", "status", "--", "demo"},
@@ -109,7 +134,7 @@ func TestExtensionArgvShapes(t *testing.T) {
 	wt := filepath.Join(guestRoot, project+".agentctl", review.DefaultTask)
 	os.MkdirAll(filepath.Join(wt, ".vscode"), 0o755)
 	os.WriteFile(filepath.Join(wt, ".vscode", "tasks.json"), []byte("{}\n"), 0o644)
-	out, err := run("changes", "apply", "--", "demo", "default", ".vscode/tasks.json", "--allow-protected")
+	out, err = run("changes", "apply", "--", "demo", "default", ".vscode/tasks.json", "--allow-protected")
 	if err == nil {
 		t.Fatalf("apply of a protected path with a flag-shaped path after --: want a refusal\n%s", out)
 	}

@@ -1,0 +1,320 @@
+[
+  {
+    "name": "apk",
+    "description": "Alpine Linux packages (apk), from Alpine's default CDN",
+    "allow": [
+      {
+        "domain": "dl-cdn.alpinelinux.org",
+        "ports": [
+          80,
+          443
+        ]
+      }
+    ]
+  },
+  {
+    "name": "apt",
+    "description": "Ubuntu and Debian packages (apt), from their default mirrors",
+    "allow": [
+      {
+        "domain": "archive.ubuntu.com",
+        "ports": [
+          80,
+          443
+        ]
+      },
+      {
+        "domain": "security.ubuntu.com",
+        "ports": [
+          80,
+          443
+        ]
+      },
+      {
+        "domain": "ports.ubuntu.com",
+        "ports": [
+          80,
+          443
+        ]
+      },
+      {
+        "domain": "deb.debian.org",
+        "ports": [
+          80,
+          443
+        ]
+      },
+      {
+        "domain": "security.debian.org",
+        "ports": [
+          80,
+          443
+        ]
+      }
+    ]
+  },
+  {
+    "name": "claude",
+    "description": "Claude Code: installer and updates, sign-in, the Claude API (what --agent=claude allows)",
+    "allow": [
+      {
+        "domain": "claude.ai",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "downloads.claude.ai",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "platform.claude.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "api.anthropic.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "statsig.anthropic.com",
+        "ports": [
+          443
+        ]
+      }
+    ]
+  },
+  {
+    "name": "codex",
+    "description": "OpenAI Codex CLI: installer, ChatGPT sign-in, the OpenAI API (what --agent=codex allows)",
+    "allow": [
+      {
+        "domain": "chatgpt.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "releases.openai.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "auth.openai.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "api.openai.com",
+        "ports": [
+          443
+        ]
+      }
+    ]
+  },
+  {
+    "name": "cursor",
+    "description": "Cursor CLI: installer and its primary API host (what --agent=cursor allows)",
+    "allow": [
+      {
+        "domain": "cursor.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "api2.cursor.sh",
+        "ports": [
+          443
+        ]
+      }
+    ]
+  },
+  {
+    "name": "gemini",
+    "description": "Gemini CLI: its npm package, the Gemini API, Google sign-in (what --agent=gemini allows)",
+    "allow": [
+      {
+        "domain": "registry.npmjs.org",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "generativelanguage.googleapis.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "accounts.google.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "oauth2.googleapis.com",
+        "ports": [
+          443
+        ]
+      }
+    ]
+  },
+  {
+    "name": "github",
+    "description": "GitHub over HTTPS: git, the API and gh, raw files, archives, release downloads",
+    "allow": [
+      {
+        "domain": "github.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "api.github.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "codeload.github.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "raw.githubusercontent.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "release-assets.githubusercontent.com",
+        "ports": [
+          443
+        ]
+      }
+    ]
+  },
+  {
+    "name": "gitlab",
+    "description": "GitLab.com over HTTPS: git, the API, raw files, archives, release downloads",
+    "allow": [
+      {
+        "domain": "gitlab.com",
+        "ports": [
+          443
+        ]
+      }
+    ]
+  },
+  {
+    "name": "npm",
+    "description": "npm packages (npm, pnpm, yarn), from the public registry",
+    "allow": [
+      {
+        "domain": "registry.npmjs.org",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "registry.yarnpkg.com",
+        "ports": [
+          443
+        ]
+      }
+    ]
+  },
+  {
+    "name": "opencode",
+    "description": "opencode: installer (GitHub releases) and model catalog (what --agent=opencode allows)",
+    "allow": [
+      {
+        "domain": "opencode.ai",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "github.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "api.github.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "release-assets.githubusercontent.com",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "models.opencode.ai",
+        "ports": [
+          443
+        ]
+      }
+    ]
+  },
+  {
+    "name": "pi",
+    "description": "pi: installer, its npm packages, Node.js, Anthropic as default provider (what --agent=pi allows)",
+    "allow": [
+      {
+        "domain": "pi.dev",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "registry.npmjs.org",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "nodejs.org",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "api.anthropic.com",
+        "ports": [
+          443
+        ]
+      }
+    ]
+  },
+  {
+    "name": "pypi",
+    "description": "Python packages from PyPI (pip, uv, poetry)",
+    "allow": [
+      {
+        "domain": "pypi.org",
+        "ports": [
+          443
+        ]
+      },
+      {
+        "domain": "files.pythonhosted.org",
+        "ports": [
+          443
+        ]
+      }
+    ]
+  }
+]
