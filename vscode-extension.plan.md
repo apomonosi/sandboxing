@@ -84,29 +84,34 @@ unit of review is **the branch**, not a commit or a file. The host's
 1. The host project is mounted **read-only** at a staging path in the
    guest (`/mnt/agentctl/src`).
 2. agentctl clones it into guest disk **at the same path as on the host**,
-   so paths in the agent's output and diffs match the editor's. It checks
-   out a branch `agent/<sandbox>` from the host's current `HEAD`. If the
-   host has uncommitted changes, agentctl says so; they are not carried in
-   (see open questions).
+   so paths in the agent's output and diffs match the editor's, from the
+   host's current `HEAD`. If the host has uncommitted changes, agentctl
+   starts anyway and prints which files were left out: the agent only ever
+   sees committed work.
+   Each task gets its own branch `agent/<task>` in its own git worktree
+   (`<project>.agentctl/<task>` in the guest), so several agents or tasks
+   can run in one sandbox without sharing a working tree.
+   `agentctl task new <name> <task>` adds one. The first is created at
+   setup.
 3. The agent works and commits there as it does today. It never needs git
    credentials: nothing is pushed from the guest.
 
 **Watching:** the extension's **Sandbox Changes** view polls `agentctl
-changes <name> --json` and lists the agent's commits as they appear (ahead
-of the base), plus any uncommitted files. One click opens the **whole
+changes <name> --json` and lists, per task branch, the agent's commits as
+they appear (ahead of the base), plus any uncommitted files. One click opens the **whole
 range** (base..tip) in VS Code's multi-file diff editor; drilling into a
 single commit is there if wanted, not required. Contents come from
 `agentctl changes diff` through a read-only virtual document provider: the
 host never checks anything out to show them.
 
-**Bringing it out** (`agentctl changes fetch <name>`), one action for the
-whole branch:
+**Bringing it out** (`agentctl changes fetch <name> <task>`), one action
+for the whole branch:
 
-1. In the guest: `git bundle create - <base>..agent/<sandbox>`, streamed
+1. In the guest: `git bundle create - <base>..agent/<task>`, streamed
    to the host over `exec` stdout. That is the existing stdio channel, so
    no new channel opens.
 2. On the host: `git bundle verify`, then
-   `git fetch <bundle> agent/<sandbox>:refs/agentctl/<sandbox>/<branch>`
+   `git fetch <bundle> agent/<task>:refs/agentctl/<sandbox>/<task>`
    with `transfer.fsckObjects=true` (reject malformed objects) and
    `--no-recurse-submodules`.
 3. Nothing else happens. No checkout, no merge, no change to `HEAD` or the
@@ -237,22 +242,32 @@ Three options, in order of how much new trust they need:
 - `exec --workdir <guest dir>` and `exec -t/--tty` (Incus `--cwd`/`-t`,
   `limactl shell --workdir`), with `--preview` support.
 - `--mount-review <dir>` on `create`/`start`: the read-only staging mount
-  plus the guest clone on `agent/<sandbox>`; recorded so `status` shows
-  the mode, base commit and branch.
+  plus the guest clone, with a warning listing uncommitted host files left
+  out; recorded so `status` shows the mode, base commit and task branches.
+- `agentctl task new|list|delete <name> [<task>]`: one `agent/<task>`
+  branch and guest worktree per task. `exec`/`shell --task <task>` start in
+  that worktree.
 - `agentctl changes`:
-  - `changes <name> [--json]`: commits ahead of the base, protected-path
-    hits per commit, uncommitted files.
-  - `changes diff <name> [<rev-range>|<path>]`
-  - `changes fetch <name>`: bundle to `refs/agentctl/<name>/…`, hardened as
-    described in Review mode.
-  - `changes merge <name> [--ff-only]`
-  - `changes apply <name> <path>... [--allow-protected]` and
-    `changes discard <name> [path]` for uncommitted files.
+  - `changes <name> [<task>] [--json]`: per task, commits ahead of the
+    base, protected-path hits per commit, uncommitted files.
+  - `changes diff <name> <task> [<rev-range>|<path>]`
+  - `changes fetch <name> <task>`: bundle to `refs/agentctl/<name>/<task>`,
+    hardened as described in Review mode.
+  - `changes merge <name> <task> [--ff-only]`
+  - `changes apply <name> <task> <path>... [--allow-protected]` and
+    `changes discard <name> <task> [path]` for uncommitted files.
 
   Containment, file-type, fsck and protected-path checks live in agentctl,
   not in the extension, so CLI users get them too.
 - `mountPolicy.allowWritable` (org can forbid Live mode / writable mounts)
   and `mountPolicy.protectedPaths` (extends the built-in list).
+- **Git-config check on writable mounts:** on `start` and `status`, read
+  `.git/config` in each writable mount (and the worktree `config.worktree`)
+  and warn if it sets `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`,
+  `core.pager`/`core.editor`, `diff.*.textconv`, `filter.*` or `alias.*`
+  with a `!` command. It's a warning, not a refusal (watchman-style
+  fsmonitor setups are legitimate), and it catches the obvious cases, not
+  every route the docs fix describes.
 - A documented, versioned JSON schema for `list`, `status` and `changes`
   (the extension's only API).
 - **Docs fix, independent of the plugin:** add the writable-mount
@@ -268,8 +283,9 @@ Three options, in order of how much new trust they need:
   running `create`, plus a "what this adds" line for every `--agent` or
   preset.
 - **Agent terminal** (option 1): the agent's own TUI in an editor-area
-  terminal, started in the guest clone.
-- **Sandbox Changes view:** the agent's commits as they land, the
+  terminal, one per task, started in that task's worktree. "New task"
+  creates the branch and opens its terminal.
+- **Sandbox Changes view:** grouped by task, the agent's commits as they land, the
   whole-range diff, protected-path hits first, then "Fetch branch" and
   "Merge". Uncommitted files get per-file accept/reject.
 - **Hardening of the extension itself:**
@@ -317,14 +333,15 @@ the enforcement core.
    Phase 3; the vendor-extension bridge only if its Phase 0 audit passes.
 4. **The extension lives in this repo** under `editors/vscode/`,
    versioned and tested with the agentctl JSON output it depends on.
+5. **Uncommitted host changes are left out.** A review sandbox starts from
+   `HEAD` and lists the uncommitted files it didn't bring in.
+6. **Several task branches per sandbox,** each `agent/<task>` in its own
+   guest worktree, so parallel tasks share one VM, policy and toolchain.
+   Tasks that need different policies use different sandboxes.
+7. **agentctl warns, without refusing, when a writable mount's git config
+   sets keys that run commands** (`core.fsmonitor`, `core.hooksPath`,
+   ...), on `start` and `status`.
 
 ## Open questions
 
-1. If the host has uncommitted changes when a review sandbox starts,
-   should agentctl refuse, start from `HEAD` and warn (current plan), or
-   carry them in as a first commit on the agent branch?
-2. One sandbox per project, or several agent branches in one sandbox
-   (`agent/<sandbox>/<task>`)?
-3. Should agentctl detect and warn about an existing writable mount whose
-   `.git/config` carries `core.fsmonitor`/`hooksPath`, as a cheap guard for
-   Live mode and plain CLI users?
+None for now. Phase 0 results may raise new ones.
