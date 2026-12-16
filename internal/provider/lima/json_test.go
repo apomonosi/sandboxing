@@ -1,6 +1,7 @@
 package lima
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -142,5 +143,31 @@ func TestToInstanceStatus(t *testing.T) {
 		if got := toInstanceStatus(in); got != want {
 			t.Errorf("toInstanceStatus(%q) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+// The mounts in the effective configuration are the sandbox's mounts: a
+// review mount makes it a review sandbox, a writable one a live one.
+func TestToInstance_Mounts(t *testing.T) {
+	data := []byte(`{"name":"work","status":"Running","config":{"mounts":[
+		{"location":"/Users/me/src/app","mountPoint":"/mnt/agentctl/review","writable":false},
+		{"location":"/Users/me/agentctl/workspaces/work","mountPoint":"/workspace","writable":true},
+		{"location":"/Users/me/plain"}
+	]}}`)
+	var j limaInstanceJSON
+	if err := json.Unmarshal(data, &j); err != nil {
+		t.Fatal(err)
+	}
+	got := toInstance(j).Mounts
+	want := []provider.Mount{
+		{HostPath: "/Users/me/src/app", GuestPath: "/mnt/agentctl/review"},
+		{HostPath: "/Users/me/agentctl/workspaces/work", GuestPath: "/workspace", Writable: true},
+		{HostPath: "/Users/me/plain", GuestPath: "/Users/me/plain"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("mounts = %+v, want %+v", got, want)
+	}
+	if m := toInstance(limaInstanceJSON{Name: "x"}).Mounts; m != nil {
+		t.Errorf("no config: mounts = %+v, want none", m)
 	}
 }

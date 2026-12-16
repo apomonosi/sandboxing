@@ -27,9 +27,9 @@ func RenderInstances(w io.Writer, instances []provider.Instance, jsonOutput bool
 		return enc.Encode(out)
 	}
 	tw := newTabWriter(w)
-	fmt.Fprintln(tw, "NAME\tSTATUS\tIMAGE\tIPS")
+	fmt.Fprintln(tw, "NAME\tSTATUS\tMODE\tIMAGE\tIPS")
 	for _, inst := range instances {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", inst.Name, inst.Status, inst.Image, strings.Join(inst.IPs, ","))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", inst.Name, inst.Status, sandboxMode(inst.Mounts), inst.Image, strings.Join(inst.IPs, ","))
 	}
 	return tw.Flush()
 }

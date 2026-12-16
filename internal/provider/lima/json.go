@@ -120,7 +120,36 @@ func toInstance(j limaInstanceJSON) provider.Instance {
 	if t, err := time.Parse(time.RFC3339, j.CreatedAt); err == nil {
 		inst.CreatedAt = t
 	}
+	inst.Mounts = toMounts(j.Config)
 	return inst
+}
+
+// toMounts reports the host directories the instance's effective
+// configuration shares into the guest: what agentctl set at create (see
+// buildMountExpressions), as Lima has expanded it. agentctl derives a
+// sandbox's mode and its review project from these, and start and status
+// list them, so leaving them out made every Lima sandbox look isolated
+// and kept review mode from setting up.
+func toMounts(c *limaConfigJSON) []provider.Mount {
+	if c == nil {
+		return nil
+	}
+	var out []provider.Mount
+	for _, m := range c.Mounts {
+		if m.Location == "" {
+			continue
+		}
+		guest := m.Location
+		if m.MountPoint != nil && *m.MountPoint != "" {
+			guest = *m.MountPoint
+		}
+		out = append(out, provider.Mount{
+			HostPath:  m.Location,
+			GuestPath: guest,
+			Writable:  m.Writable != nil && *m.Writable,
+		})
+	}
+	return out
 }
 
 func toInstanceStatus(s string) provider.InstanceStatus {
