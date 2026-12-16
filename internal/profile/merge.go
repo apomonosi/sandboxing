@@ -84,14 +84,18 @@ func Merge(base, override Policy) Policy {
 //     directory once an org profile has ruled it out, while a zero-valued
 //     override layer — which every create produces — leaves an explicit
 //     choice untouched.
+//   - AllowWritable: as AllowHome, an explicit false anywhere wins.
+//   - ProtectedPaths: union, like DenyPaths.
 //   - CreateMissing: either layer may enable it; it is a convenience, not
 //     a boundary (a created directory is empty, and still has to pass
 //     AllowedRoots and DenyPaths like any other).
 func mergeMountPolicy(base, override MountPolicy) MountPolicy {
 	out := MountPolicy{
-		DenyPaths:     dedupe(append(append([]string(nil), base.DenyPaths...), override.DenyPaths...)),
-		AllowHome:     mergeAllowHome(base.AllowHome, override.AllowHome),
-		CreateMissing: base.CreateMissing || override.CreateMissing,
+		DenyPaths:      dedupe(append(append([]string(nil), base.DenyPaths...), override.DenyPaths...)),
+		AllowHome:      mergeAllowHome(base.AllowHome, override.AllowHome),
+		AllowWritable:  mergeAllowHome(base.AllowWritable, override.AllowWritable),
+		CreateMissing:  base.CreateMissing || override.CreateMissing,
+		ProtectedPaths: dedupe(append(append([]string(nil), base.ProtectedPaths...), override.ProtectedPaths...)),
 	}
 	switch {
 	case len(base.AllowedRoots) == 0:

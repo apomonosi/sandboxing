@@ -156,5 +156,10 @@ func validateMountPolicy(p MountPolicy) []error {
 			errs = append(errs, fmt.Errorf("mountPolicy.denyPaths[%d]: must not be empty", i))
 		}
 	}
+	for i, pat := range p.ProtectedPaths {
+		if err := validateProtectedPattern(pat); err != nil {
+			errs = append(errs, fmt.Errorf("mountPolicy.protectedPaths[%d]: %w", i, err))
+		}
+	}
 	return errs
 }

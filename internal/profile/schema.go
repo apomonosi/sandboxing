@@ -152,10 +152,29 @@ type MountPolicy struct {
 	// an org profile's explicit choice. It also lets an explicit false
 	// beat a later true — see mergeMountPolicy.
 	AllowHome *bool `yaml:"allowHome"`
+	// AllowWritable permits writable mounts. Unset means allowed, which is
+	// the pre-existing behavior. An org profile sets it to false to forbid
+	// them outright: a writable mount lets the sandbox plant files that
+	// host tools later run (see docs/admin/security-model.md), and review
+	// mode doesn't need one. A pointer for the same reason as AllowHome,
+	// and merged the same way: an explicit false anywhere wins.
+	AllowWritable *bool `yaml:"allowWritable"`
+	// ProtectedPaths names project paths whose changes are never brought
+	// out of a review sandbox in bulk: each needs its own confirmation
+	// (see ProtectedPathPatterns for the syntax). Added to the built-in
+	// DefaultProtectedPaths and merged additively, so a layer can only
+	// protect more.
+	ProtectedPaths []string `yaml:"protectedPaths"`
 	// CreateMissing creates a missing host directory (mode 0700) instead
 	// of failing. Defaults to false; the built-in profiles set it, since
 	// their per-instance workspace path can't exist before first use.
 	CreateMissing bool `yaml:"createMissing"`
+}
+
+// WritableAllowed reports whether writable mounts are permitted, applying
+// the true default for an unset AllowWritable.
+func (p MountPolicy) WritableAllowed() bool {
+	return p.AllowWritable == nil || *p.AllowWritable
 }
 
 // HomeAllowed reports whether mounting $HOME itself is permitted, applying

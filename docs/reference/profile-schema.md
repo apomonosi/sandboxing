@@ -54,6 +54,8 @@ spec:
     allowedRoots: [string]        # every mount must resolve under one of these
     denyPaths: [string]           # never mountable, even under an allowed root
     allowHome: bool               # default false; permits mounting $HOME itself
+    allowWritable: bool           # default true; false refuses every writable mount
+    protectedPaths: [string]      # extra paths a review never applies in bulk
     createMissing: bool           # default false; mkdir 0700 a missing hostPath
   console:
     viewer: string               # advisory: "spice" | "vnc" | "native" — the
@@ -239,7 +241,8 @@ interpreted. For each mount, in order:
 
 1. `~` and `{{.Name}}` are expanded (an unknown template field is an error,
    not an empty string).
-2. The path is made absolute and cleaned.
+2. The path is made absolute and cleaned. A writable mount is refused
+   outright when `allowWritable` is `false`.
 3. A missing directory is created with mode `0700` if `createMissing` is set,
    otherwise it is an error.
 4. The path is canonicalized with `EvalSymlinks`, and **every check below runs
@@ -264,6 +267,36 @@ interpreted. For each mount, in order:
     paths — are rejected.
 
 Errors aggregate, so one run reports every bad mount rather than one per fix.
+
+### `allowWritable`
+
+A writable mount lets the sandbox plant files your own tools will run (see
+[Writable mounts and host tools](../admin/security-model.md#writable-mounts-and-host-tools)).
+An org profile that sets `allowWritable: false` refuses every writable
+mount, from a profile's `writable: true`, `--mount …:w` or
+`--mount-writable` alike, and no later layer can turn it back on. Note that
+the built-in profiles' workspace mount is writable, so a profile that
+forbids writable mounts should also declare its own read-only `mounts`.
+
+### `protectedPaths`
+
+Paths in a project whose changes a review sandbox never applies in bulk:
+each is flagged and needs its own confirmation. These come on top of a
+built-in list of files host tools act on without being asked: `.git/`,
+`.gitattributes`, `.gitmodules`, `.githooks/`, `.husky/`,
+`.pre-commit-config.yaml`, `.github/`, `.gitlab-ci.yml`, `.vscode/`,
+`.devcontainer/`, `.idea/`, `*.code-workspace` and `.envrc`.
+
+The syntax is a small subset of gitignore's, matched case-insensitively:
+
+- a pattern without `/` (`.envrc`, `*.code-workspace`) matches that name at
+  any depth;
+- a trailing `/` (`.vscode/`) matches a directory of that name at any
+  depth, and everything in it;
+- any other `/` (`ci/*.sh`) anchors the pattern at the project root.
+
+`*` doesn't cross `/`. A pattern with a leading `/`, a `..` segment or a
+backslash is rejected when the profile loads.
 
 ## Strict decoding
 
@@ -293,8 +326,8 @@ profile with ad-hoc `create` flags:
 - `mountPolicy`: **narrow-only** — layering can tighten what is mountable but
   never loosen it. `allowedRoots` intersect (an empty override leaves the
   base's roots intact rather than clearing them), `denyPaths` union, and for
-  `allowHome` an explicit `false` anywhere in the chain wins over a later
-  `true`. This asymmetry is the point: a personal profile must not be able to
+  `allowHome` and `allowWritable` an explicit `false` anywhere in the chain
+  wins over a later `true`; `protectedPaths` union. This asymmetry is the point: a personal profile must not be able to
   unlock a directory an org profile ruled out.
 
 ## The Spec document (`create --spec=<file>`)
