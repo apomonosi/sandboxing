@@ -161,11 +161,7 @@ func resolveReview(cmd *cobra.Command, name string) (*reviewTarget, error) {
 // profiles named with --profile, or the default profile.
 func protectedPatterns(cmd *cobra.Command) ([]string, error) {
 	profiles, _ := cmd.Flags().GetStringSlice("profile")
-	if len(profiles) == 0 {
-		if def := configFromContext(cmd.Context()).DefaultProfile; def != "" {
-			profiles = []string{def}
-		}
-	}
+	profiles = profilesOrDefault(cmd, profiles)
 	policy, err := spec.ResolvePolicy(profiles, profileDirFlag(cmd), profile.Policy{})
 	if err != nil {
 		return nil, err

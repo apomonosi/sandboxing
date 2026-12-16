@@ -130,11 +130,12 @@ $ agentctl exec demo -- sh -c 'curl -fsSL https://claude.ai/install.sh | bash'
 `images:ubuntu/24.04` has no `git`, no compiler, no editor — so an agent
 that can run may still be unable to do much.
 
-Install them in the same `create`, with `--package` or a profile that
-bundles them:
+The default profile installs them in the same `create`, before the
+agent (on backends that can install packages; Lima can't yet, and its
+Ubuntu images already carry `git`):
 
 ```console
-$ agentctl create demo --image=images:fedora/44 --profile=terminal --agent=claude
+$ agentctl create demo --image=images:fedora/44 --agent=claude
 ```
 
 Packages are installed **before** the agent, so an agent whose installer
@@ -145,7 +146,7 @@ way:
 $ agentctl create demo --image=images:ubuntu/24.04 --package=nodejs --package=npm --agent=gemini
 ```
 
-See [Tools in the guest](profiles-and-policies.md#tools-in-the-guest-packages-and-the-terminalgui-tiers).
+See [Tools in the guest](profiles-and-policies.md#tools-in-the-guest-packages-and-the-built-in-profiles).
 
 ### `gemini` needs Node.js already in the guest
 

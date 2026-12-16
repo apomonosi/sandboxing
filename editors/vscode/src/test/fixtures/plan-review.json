@@ -3,7 +3,9 @@
   "name": "demo",
   "provider": "test",
   "image": "ubuntu",
-  "profiles": [],
+  "profiles": [
+    "default"
+  ],
   "agent": "claude",
   "mode": "review",
   "network": {
@@ -109,6 +111,26 @@
       "review": true
     }
   ],
-  "packages": [],
-  "resources": {}
+  "packages": [
+    "git",
+    "curl",
+    "ca-certificates",
+    "openssh-client",
+    "ripgrep",
+    "jq",
+    "unzip",
+    "tar",
+    "less",
+    "vim",
+    "procps",
+    "make",
+    "gcc",
+    "python3",
+    "shellcheck"
+  ],
+  "resources": {
+    "cpuCores": 2,
+    "memory": "4GiB",
+    "diskSize": "20GiB"
+  }
 }

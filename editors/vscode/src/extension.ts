@@ -744,10 +744,22 @@ async function pickProfile(c: Agentctl): Promise<string | undefined> {
   }
   const pick = await vscode.window.showQuickPick(
     [
-      { label: "Default", description: "agentctl's configured default profile", value: "" },
-      ...names.map((n) => ({ label: displaySafe(n), value: n })),
+      {
+        label: "Default",
+        description: "developer tools (git, compiler, python3), no hosts beyond what you allow next",
+        value: "",
+      },
+      // "default" is what the first item gives when no defaultProfile is
+      // configured; listing it again would read as a second choice.
+      ...names
+        .filter((n) => n !== "default")
+        .map((n) =>
+          n === "gui"
+            ? { label: "GUI", description: "the default tools plus a desktop (X), for graphical agents", value: n }
+            : { label: displaySafe(n), value: n },
+        ),
     ],
-    { title: "Profile", placeHolder: "Profiles set resources, mounts and a base allowlist; your organisation may ship its own" },
+    { title: "Profile", placeHolder: "Most sandboxes need Default; your organisation may ship its own profiles" },
   );
   return pick?.value;
 }

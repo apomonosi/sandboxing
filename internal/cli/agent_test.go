@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -113,8 +114,8 @@ func TestCLI_Create_NoAgent_NeverTouchesAgentMachinery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v (%s)", err, out)
 	}
-	if strings.Contains(out, "installing") {
-		t.Errorf("plain create output %q should not mention installing anything", out)
+	if regexp.MustCompile(`installing [a-z-]+\.\.\.`).MatchString(out) {
+		t.Errorf("plain create output %q should not install an agent", out)
 	}
 	inst, err := p.Status(context.Background(), "demo")
 	if err != nil {

@@ -168,10 +168,15 @@ func TestCLI_StartRejectsMountOutsideAllowedRoots(t *testing.T) {
 	outside := mustMkdir(t, filepath.Join(home, "elsewhere"))
 	p := fake.New()
 
+	profiles := t.TempDir()
+	confined := "apiVersion: agentctl.dev/v1\nkind: Profile\nmetadata:\n  name: confined\nspec:\n  mountPolicy:\n    allowedRoots: [\"~/agentctl/workspaces\"]\n"
+	if err := os.WriteFile(filepath.Join(profiles, "confined.yaml"), []byte(confined), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := execute(t, p, "create", "work", "--image=ubuntu", "--mount-none"); err != nil {
 		t.Fatal("create failed")
 	}
-	out, err := execute(t, p, "start", "work", "--profile=strict", "--mount", outside+":/workspace")
+	out, err := execute(t, p, "--profile-dir", profiles, "start", "work", "--profile=confined", "--mount", outside+":/workspace")
 	if err == nil {
 		t.Fatalf("start = nil error for a mount outside allowedRoots, want a failure (%s)", out)
 	}

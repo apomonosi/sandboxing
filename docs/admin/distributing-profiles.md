@@ -39,9 +39,37 @@ checked out to a known path) of profile YAML files, referenced via
 - Treat `denyLAN: false` (or `--allow-lan`) profiles as requiring extra
   review — they're the one setting that opts out of the LAN
   lateral-movement protection this whole tool exists to provide.
-- Keep a `strict` profile (empty allowlist) available as the safe default for
-  anyone unsure what a task needs, and let users add `--allow` entries
-  per-invocation rather than widening a shared profile for one use case.
+- Start from the built-in `default`, which allows no hosts, and let users
+  add `--allow` entries per-invocation rather than widening a shared
+  profile for one use case.
+- To confine `--mount` to the per-sandbox workspace directories (what the
+  retired built-in `strict` did), ship a profile like this and make it the
+  default with `agentctl config set defaultProfile strict`:
+
+  ```yaml
+  apiVersion: agentctl.dev/v1
+  kind: Profile
+  metadata:
+    name: strict
+    description: No hosts allowed, smaller sandbox, mounts confined to the workspace.
+  spec:
+    network:
+      denyLAN: true
+      allow: []
+    resources:
+      cpuCores: 1
+      memory: "2GiB"
+      diskSize: "10GiB"
+    mounts:
+      - hostPath: "~/agentctl/workspaces/{{.Name}}"
+        guestPath: "/workspace"
+        writable: true
+    mountPolicy:
+      allowedRoots:
+        - "~/agentctl/workspaces"
+      createMissing: true
+    packages: [git]
+  ```
 - Prefer `allowPresets` (e.g. `[apt, pypi, github]`) to hand-copied host
   lists for public package sources; for hosts of your own (internal
   mirrors, a self-hosted GitLab), keep one

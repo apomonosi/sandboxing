@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -63,8 +65,11 @@ func (f *mountFlags) changed(cmd *cobra.Command) bool {
 //
 // Precedence follows Lima's: --mount-none wins outright, --mount-only
 // replaces the profile's mounts, and a plain --mount accumulates on top of
-// them (the same additive rule --allow and --port already use). Only
-// --mount-writable is applied afterwards, to whatever survived.
+// them (the same additive rule --allow and --port already use), except
+// that it replaces a profile mount at the same guest path: --mount
+// ~/project:/workspace means "this at /workspace", not a clash with the
+// default profile's workspace directory. Only --mount-writable is applied
+// afterwards, to whatever survived.
 func (f *mountFlags) apply(policy profile.Policy) (profile.Policy, error) {
 	switch {
 	case f.none:
@@ -80,7 +85,13 @@ func (f *mountFlags) apply(policy profile.Policy) (profile.Policy, error) {
 		if err != nil {
 			return policy, err
 		}
-		policy.Mounts = append(append([]profile.Mount(nil), policy.Mounts...), parsed...)
+		var kept []profile.Mount
+		for _, m := range policy.Mounts {
+			if !slices.ContainsFunc(parsed, func(p profile.Mount) bool { return path.Clean(p.GuestPath) == path.Clean(m.GuestPath) }) {
+				kept = append(kept, m)
+			}
+		}
+		policy.Mounts = append(kept, parsed...)
 	}
 
 	if f.writable {

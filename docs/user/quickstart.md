@@ -21,8 +21,10 @@ Profiles:  default
 IPs:
 ```
 
-This creates the instance but doesn't start it. `--profile=default` applies
-the built-in `default` profile: default-deny egress with a small allowlist,
+This creates the instance but doesn't start it. With no `--profile` it
+gets the built-in `default` profile: the command-line tools agents expect
+(`git`, a compiler, `python3`, ...), default-deny egress with nothing
+allowed beyond what you add (`--agent`, `--allow-preset`, `--allow`),
 RFC1918/link-local blocked, 2 CPU cores, 4GiB memory, 20GiB disk. See
 [Authoring Profiles & Policies](profiles-and-policies.md) to customize this.
 

@@ -229,9 +229,11 @@ portable names below.
 
 ### `agentctl profile list` / `agentctl profile show <name>` / `agentctl profile set <name>`
 
-List available profiles (built-in `default`, `strict`, `terminal` and `gui`
-plus any file-based ones), print one's resolved contents, or set the default
-profile applied when `create` is given no `--profile`/`--spec`.
+List available profiles (built-in `default` and `gui` plus any file-based
+ones), print one's resolved contents, or set the default profile applied
+when `create` is given no `--profile`/`--spec` (unset, it's the built-in
+`default`). The retired built-ins `terminal` and `strict` still load, as
+`default`, with a note.
 
 ### `agentctl profile packages`
 

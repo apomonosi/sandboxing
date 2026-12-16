@@ -313,7 +313,7 @@ the guest.
   `agentctl view`'s console access is unaffected — it doesn't go through a
   guest user context at all.
 
-## Tools in the guest: `packages:` and the `terminal`/`gui` tiers
+## Tools in the guest: `packages:` and the built-in profiles
 
 Base images are deliberately minimal — `images:ubuntu/24.04` has no `git`,
 no compiler, no editor. A profile's `packages:` list (and the matching
@@ -329,23 +329,34 @@ which package manager it has and maps each one onto that distribution's
 real package, so the same profile works on Ubuntu, Fedora and Alpine.
 `agentctl profile packages` prints the table.
 
-Two built-in profiles bundle sensible sets:
+agentctl has two built-in profiles:
 
 | Profile | What it installs |
 |---|---|
-| `terminal` | `git`, `curl`, `ca-certificates`, `openssh-client`, `ripgrep`, `jq`, `unzip`, `tar`, `less`, `vim`, `procps`, `make`, `gcc`, `python3`, `shellcheck` |
-| `gui` | everything in `terminal`, plus `xorg`, `xinit`, `openbox`, `xterm` |
+| `default` | `git`, `curl`, `ca-certificates`, `openssh-client`, `ripgrep`, `jq`, `unzip`, `tar`, `less`, `vim`, `procps`, `make`, `gcc`, `python3`, `shellcheck` |
+| `gui` | everything in `default`, plus `xorg`, `xinit`, `openbox`, `xterm` |
+
+`default` is what a sandbox gets when no profile is chosen (no
+`--profile`, no spec, no `defaultProfile` setting), so `git`, which review
+mode needs, is there without anyone asking. On a backend that can't
+install packages yet (Lima), the implicit default skips its tools with a
+note and uses the image's own; a profile you choose explicitly, or
+`--package`, is refused there instead.
 
 ```console
-$ agentctl create demo --image=images:fedora/44 --profile=terminal --agent=claude
+$ agentctl create demo --image=images:fedora/44 --agent=claude
 ```
 
-Both carry exactly the same network, resource and mount policy as
-`default` — they differ only in what they install, and neither relaxes
-`denyLAN`. Neither inherits from the other: each is a complete policy you
-can read top to bottom.
+Both allow no hosts of their own: an agent's come with `--agent`, package
+sources' with `--allow-preset`, anything else with `--allow` or your own
+profile. Both block the LAN, and they share resources (2 CPUs, 4GiB,
+20GiB; `gui` has 30GiB of disk) and the per-sandbox workspace mount. A
+profile you choose replaces `default` entirely, packages included, so a
+profile for images that already carry their tools lists none. The
+retired built-ins `terminal` (now `default`) and `strict` still load, as
+`default`, with a note.
 
-Language-specific linters are deliberately absent from `terminal`.
+Language-specific linters are deliberately absent from `default`.
 `shellcheck` is there because shell is the one language every guest already
 runs; `eslint`, `ruff`, `golangci-lint` and friends belong to their own
 ecosystem's package manager, and pinning distro versions of them would be
@@ -379,13 +390,16 @@ third parties.
 
 Flags on `create` always win over a profile's settings, and list-valued
 fields (`allow` — including presets and allow files — `ports`, `mounts`)
-accumulate rather than replace:
+accumulate rather than replace. The one exception: a `--mount` at the same
+guest path as a profile mount replaces it, so `--mount ~/project:/workspace`
+puts your project where the default profile's workspace directory would
+be.
 
 ```console
-$ agentctl create demo --image=… --profile=default --allow-preset=github --port=9000:9000
+$ agentctl create demo --image=… --profile=myorg --allow-preset=github --port=9000:9000
 ```
 
-This applies the `default` profile's full allowlist plus the `github`
+This applies the `myorg` profile's full allowlist plus the `github`
 preset's hosts, and publishes port 9000 in addition to anything the profile
 already defined.
 
@@ -397,7 +411,7 @@ already defined.
 2. `~/.config/agentctl/profiles/<name>.yaml` (personal)
 3. the configured `profileDir` (org-distributed — see
    [Distributing Profiles Org-Wide](../admin/distributing-profiles.md))
-4. embedded built-ins (`default`, `strict`, `terminal`, `gui`)
+4. embedded built-ins (`default`, `gui`)
 
 ## Strict decoding
 

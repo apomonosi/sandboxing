@@ -76,11 +76,12 @@ func newCreateCmd() *cobra.Command {
 			if err := validateImageRef(providerName, resolvedImage); err != nil {
 				return err
 			}
-			if len(profileNames) == 0 {
-				if def := configFromContext(cmd.Context()).DefaultProfile; def != "" {
-					profileNames = []string{def}
-				}
-			}
+			// Nobody chose a profile: the built-in default is used, and its
+			// tools are a convenience, skipped where the backend can't
+			// install them (see the packages gate below).
+			implicitDefault := len(profileNames) == 0 && configFromContext(cmd.Context()).DefaultProfile == ""
+			profileNames = profilesOrDefault(cmd, profileNames)
+			noteProfileAliases(cmd, profileNames)
 
 			var agentSpec agent.Spec
 			if agentName != "" {
@@ -168,6 +169,12 @@ func newCreateCmd() *cobra.Command {
 				if err := gateOrBlock(w, providerName, p.Capabilities().Get(provider.FeaturePortPublish), fp); err != nil {
 					return err
 				}
+			}
+			if implicitDefault && len(policy.Packages) > 0 && p.Capabilities().Get(provider.FeaturePackages).Status != provider.Supported {
+				// Only the packages someone asked for (--package, a spec)
+				// still go to the gate.
+				policy.Packages = append(append([]string(nil), baseOverrides.Packages...), flagOverrides.Packages...)
+				fmt.Fprintf(cmd.ErrOrStderr(), "agentctl: %s can't install packages yet, so the default profile's tools (git, make, python3, ...) aren't installed; the image's own are used\n", providerName)
 			}
 			if len(policy.Packages) > 0 {
 				if err := gateOrBlock(w, providerName, p.Capabilities().Get(provider.FeaturePackages), fp); err != nil {

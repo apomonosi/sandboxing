@@ -3,25 +3,19 @@ kind: Profile
 metadata:
   name: default
   description: >-
-    Baseline built-in profile: default-deny egress, LAN blocked, modest
-    resources. Intended as a starting point to copy and adjust, not as a
-    one-size-fits-all production policy.
+    What every sandbox gets unless you choose another profile: the
+    command-line tools agentic work assumes (git, a compiler and make,
+    python3, search and JSON tools, an editor), default-deny egress with
+    the LAN blocked, and no hosts of its own: --agent, --allow-preset and
+    --allow add those.
 spec:
   network:
     denyLAN: true
-    allow:
-      # Concrete host, not "*.anthropic.com". A wildcard here does not do
-      # what it looks like: the Incus backend resolves allow-rules to IP
-      # addresses by stripping the "*." and resolving the apex, so
-      # "*.anthropic.com" allow-listed the marketing site's address while
-      # api.anthropic.com — the endpoint anything actually talks to —
-      # stayed blocked. See TestBuiltins_NoWildcardDomains.
-      - domain: "api.anthropic.com"
-        ports: [443]
-      - domain: "pypi.org"
-        ports: [443]
-      - domain: "files.pythonhosted.org"
-        ports: [443]
+    # No hosts here on purpose. An agent's own hosts come with --agent, a
+    # package source's with --allow-preset, anything else with --allow or
+    # your organisation's profile; a built-in list would only be someone
+    # else's guess at what you need.
+    allow: []
     ports: []
   resources:
     cpuCores: 2
@@ -33,8 +27,38 @@ spec:
       writable: true
   mountPolicy:
     # Nothing of the host filesystem is exposed but the per-instance
-    # workspace below. Add --mount entries (or allowedRoots here) to widen
+    # workspace above. Add --mount entries (or allowedRoots here) to widen
     # that deliberately; $HOME itself is never mountable.
     createMissing: true
   console:
     viewer: "spice"
+
+  # Neutral tool names, resolved to real package names against whichever
+  # package manager the guest turns out to have — see
+  # `agentctl profile packages` for the mapping. They are installed during
+  # create, before any --agent install runs. Choosing another profile
+  # replaces this one, packages included, so a profile for images that
+  # already carry their tools simply lists none. git is the one review
+  # mode can't do without.
+  #
+  # Language-specific linters are deliberately absent. `shellcheck` is here
+  # because shell is the one language every guest already runs; eslint,
+  # ruff, golangci-lint and friends belong to their own ecosystem's package
+  # manager (npm, pip, go install) and pinning distro versions of them
+  # would be worse than letting the project install what it needs.
+  packages:
+    - git
+    - curl
+    - ca-certificates
+    - openssh-client
+    - ripgrep
+    - jq
+    - unzip
+    - tar
+    - less
+    - vim
+    - procps
+    - make
+    - gcc
+    - python3
+    - shellcheck
