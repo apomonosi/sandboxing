@@ -3,7 +3,15 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
-import { Agentctl, AgentctlError, SUPPORTED_JSON_SCHEMA, allowEntryProblem, ruleEntry, splitAllowEntries } from "../agentctl";
+import {
+  Agentctl,
+  AgentctlError,
+  SUPPORTED_JSON_SCHEMA,
+  allowEntryProblem,
+  lanEntryProblem,
+  ruleEntry,
+  splitAllowEntries,
+} from "../agentctl";
 
 // A stand-in agentctl: logs its argv, prints $STUB_STDOUT's file, exits
 // with $STUB_EXIT.
@@ -184,4 +192,17 @@ test("ruleEntry writes rules back as entries", () => {
   assert.equal(ruleEntry({ domain: "example.com", ports: [80, 443] }), "example.com:80,443");
   assert.equal(ruleEntry({ domain: "example.com", ports: [] }), "example.com");
   assert.equal(ruleEntry({ domain: "fd00::1", ports: [8000] }), "[fd00::1]:8000");
+});
+
+// The same table internal/profile's TestLANCases runs agentctl's own
+// check against.
+test("lanEntryProblem agrees with agentctl", () => {
+  const cases: { entry: string; refused: boolean }[] = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "..", "src", "test", "fixtures", "lan-cases.json"), "utf8"),
+  );
+  for (const c of cases) {
+    assert.equal(lanEntryProblem(c.entry, true) !== undefined, c.refused, c.entry);
+    assert.equal(lanEntryProblem(c.entry, false), undefined, c.entry);
+  }
+  assert.match(lanEntryProblem("10.20.30.40", true) ?? "", /add the port\(s\), e\.g\. 10\.20\.30\.40:443/);
 });

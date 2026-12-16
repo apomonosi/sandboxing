@@ -339,3 +339,77 @@ export function ruleEntry(r: NetworkRule): string {
   const host = r.domain.includes(":") && !r.domain.startsWith("[") ? `[${r.domain}]` : r.domain;
   return `${host}:${r.ports.join(",")}`;
 }
+
+/** An entry's host and whether it lists ports, as agentctl reads it. */
+function entryHost(entry: string): { host: string; hasPorts: boolean } | undefined {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(entry)) {
+    return undefined; // a URL: its scheme gives it a port
+  }
+  if (entry.startsWith("[")) {
+    const end = entry.indexOf("]");
+    if (end < 0) {
+      return undefined;
+    }
+    return { host: entry.slice(1, end), hasPorts: entry.slice(end + 1).startsWith(":") };
+  }
+  const colons = (entry.match(/:/g) ?? []).length;
+  if (colons > 1) {
+    return { host: entry, hasPorts: false }; // a bare IPv6 address
+  }
+  const [host, ports] = entry.split(":");
+  return { host, hasPorts: ports !== undefined && ports !== "" };
+}
+
+function ipv4(host: string): number[] | undefined {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) {
+    return undefined;
+  }
+  const b = m.slice(1).map(Number);
+  return b.every((x) => x <= 255) ? b : undefined;
+}
+
+/**
+ * Why agentctl would refuse an entry under deny-LAN, or undefined. The
+ * same rule as agentctl's own check (profile.CheckLANLiterals), so the
+ * problem shows while typing rather than after a round trip: a private
+ * address needs its ports, and loopback and link-local addresses are
+ * refused outright. Host names aren't checked here: what they resolve to
+ * is agentctl's business.
+ */
+export function lanEntryProblem(entry: string, denyLAN: boolean): string | undefined {
+  if (!denyLAN) {
+    return undefined;
+  }
+  const h = entryHost(entry);
+  if (!h) {
+    return undefined;
+  }
+  const v4 = ipv4(h.host);
+  let loopback = false;
+  let linkLocal = false;
+  let priv = false;
+  if (v4) {
+    loopback = v4[0] === 127;
+    linkLocal = v4[0] === 169 && v4[1] === 254;
+    priv = v4[0] === 10 || (v4[0] === 172 && v4[1] >= 16 && v4[1] <= 31) || (v4[0] === 192 && v4[1] === 168);
+  } else if (h.host.includes(":")) {
+    const lower = h.host.toLowerCase();
+    loopback = lower === "::1";
+    linkLocal = /^fe[89ab][0-9a-f]?:/.test(lower);
+    priv = /^f[cd][0-9a-f]{0,2}:/.test(lower);
+  } else {
+    return undefined;
+  }
+  if (loopback) {
+    return `${entry} is a loopback address: it would reach your own machine, and agentctl refuses it`;
+  }
+  if (linkLocal) {
+    return `${entry} is a link-local address, which agentctl refuses while the local network is blocked`;
+  }
+  if (priv && !h.hasPorts) {
+    const example = h.host.includes(":") ? `[${h.host}]:443` : `${h.host}:443`;
+    return `${entry} is a local-network address: add the port(s), e.g. ${example}`;
+  }
+  return undefined;
+}

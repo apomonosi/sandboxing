@@ -1,5 +1,15 @@
 import * as vscode from "vscode";
-import { Agentctl, AgentctlError, CreateRequest, ShowFrom, allowEntryProblem, ruleEntry, splitAllowEntries, validName } from "./agentctl";
+import {
+  Agentctl,
+  AgentctlError,
+  CreateRequest,
+  ShowFrom,
+  allowEntryProblem,
+  lanEntryProblem,
+  ruleEntry,
+  splitAllowEntries,
+  validName,
+} from "./agentctl";
 import { displaySafe, formatNetworkChange, formatPlan, protectedFiles, suggestName } from "./present";
 import { readSettings } from "./settings";
 import { ChangesTree, Node, SandboxTree } from "./trees";
@@ -572,7 +582,16 @@ async function editNetwork(c: Agentctl, name: string): Promise<void> {
     { label: "Allowed now (uncheck to revoke)", kind: vscode.QuickPickItemKind.Separator },
     ...current.map((e) => ({ label: displaySafe(e), picked: true, kind_: "current" as const, value: e })),
     { label: "Add", kind: vscode.QuickPickItemKind.Separator },
-    ...suggested.map((e) => ({ label: e, description: "from agentctl.allow", kind_: "entry" as const, value: e })),
+    ...suggested.map((e) => {
+      const problem = lanEntryProblem(e, true);
+      return {
+        label: problem ? `$(warning) ${e}` : e,
+        description: problem ? "from agentctl.allow; needs a port" : "from agentctl.allow",
+        detail: problem,
+        kind_: "entry" as const,
+        value: e,
+      };
+    }),
     ...presets.map((p) => ({
       label: `preset: ${p.name}`,
       description: displaySafe(p.description, 120),
@@ -609,12 +628,20 @@ async function editNetwork(c: Agentctl, name: string): Promise<void> {
       prompt: "Separate entries with spaces. A machine on your local network: its IP address with ports keeps the rest of the LAN blocked.",
       placeHolder: "inference.corp.example.com:443 10.1.2.3:8000",
       ignoreFocusOut: true,
-      validateInput: (v) => splitAllowEntries(v).map(allowEntryProblem).find((p) => p !== undefined),
+      validateInput: (v) =>
+        splitAllowEntries(v)
+          .map((e) => allowEntryProblem(e) ?? lanEntryProblem(e, !lanWanted))
+          .find((p) => p !== undefined),
     });
     if (typed === undefined) {
       return;
     }
     add = [...new Set([...add, ...splitAllowEntries(typed)])].filter((e) => !current.includes(e));
+  }
+  const refused = add.map((e) => lanEntryProblem(e, !lanWanted)).filter((p) => p !== undefined);
+  if (refused.length > 0) {
+    void vscode.window.showErrorMessage(refused.join("\n"));
+    return;
   }
   const openLAN = lanWanted && cur.denyLAN;
   const closeLAN = !lanWanted && !cur.denyLAN;
@@ -695,7 +722,19 @@ async function pickNetwork(c: Agentctl, prev: NetworkChoice, agent: string | und
         value: p.name,
       })),
     { label: "Hosts", kind: vscode.QuickPickItemKind.Separator },
-    ...entries.map((e) => ({ label: e, picked: prev.allow.includes(e), kind_: "entry" as const, value: e })),
+    ...entries.map((e) => {
+      // An entry agentctl would refuse while the LAN is blocked is shown
+      // unchecked, with the reason, so it can't fail the plan again.
+      const problem = lanEntryProblem(e, true);
+      return {
+        label: problem ? `$(warning) ${e}` : e,
+        description: problem ? "needs a port: uncheck, and add it again with one" : undefined,
+        detail: problem,
+        picked: prev.allow.includes(e) && (!problem || prev.allowLAN),
+        kind_: "entry" as const,
+        value: e,
+      };
+    }),
     {
       label: "$(add) Add hosts…",
       description: "host, host:port, 10.1.2.3:8000, https://url",
@@ -735,7 +774,7 @@ async function pickNetwork(c: Agentctl, prev: NetworkChoice, agent: string | und
       ignoreFocusOut: true,
       validateInput: (v) => {
         for (const e of splitAllowEntries(v)) {
-          const p = allowEntryProblem(e);
+          const p = allowEntryProblem(e) ?? lanEntryProblem(e, !choice.allowLAN);
           if (p) {
             return p;
           }
@@ -747,6 +786,12 @@ async function pickNetwork(c: Agentctl, prev: NetworkChoice, agent: string | und
       return undefined;
     }
     choice.allow = [...new Set([...choice.allow, ...splitAllowEntries(typed)])];
+  }
+  // Checked entries agentctl would refuse: say which, before the plan.
+  const refused = choice.allow.map((e) => lanEntryProblem(e, !choice.allowLAN)).filter((p) => p !== undefined);
+  if (refused.length > 0) {
+    void vscode.window.showWarningMessage(refused.join("\n"));
+    return pickNetwork(c, { ...choice, allow: choice.allow.filter((e) => !lanEntryProblem(e, !choice.allowLAN)) }, agent);
   }
   return choice;
 }

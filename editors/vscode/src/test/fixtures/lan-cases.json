@@ -1,0 +1,22 @@
+[
+  { "entry": "10.20.30.40:443", "refused": false },
+  { "entry": "10.20.30.40", "refused": true },
+  { "entry": "10.20.30.40:80,443", "refused": false },
+  { "entry": "172.16.0.5", "refused": true },
+  { "entry": "172.32.0.5", "refused": false },
+  { "entry": "192.168.1.10:8000", "refused": false },
+  { "entry": "192.168.1.10", "refused": true },
+  { "entry": "8.8.8.8", "refused": false },
+  { "entry": "127.0.0.1:8080", "refused": true },
+  { "entry": "169.254.169.254:80", "refused": true },
+  { "entry": "[fd00::1]:8000", "refused": false },
+  { "entry": "[fd00::1]", "refused": true },
+  { "entry": "fd00::1", "refused": true },
+  { "entry": "[fe80::1]:80", "refused": true },
+  { "entry": "[::1]:80", "refused": true },
+  { "entry": "[2001:db8::1]", "refused": false },
+  { "entry": "inference.corp.example.com", "refused": false },
+  { "entry": "inference.corp.example.com:443", "refused": false },
+  { "entry": "http://10.20.30.40", "refused": false },
+  { "entry": "https://10.20.30.40:8443", "refused": false }
+]
