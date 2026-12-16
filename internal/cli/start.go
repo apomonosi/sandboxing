@@ -55,6 +55,9 @@ on every start.`,
 				if err := gateMounts(w, providerName, p, resolved, fp); err != nil {
 					return err
 				}
+				if err := checkReviewMount(cmd.Context(), name, resolved); err != nil {
+					return err
+				}
 				// Applying the mount set is a real mutation, so it is
 				// skipped under --preview along with the start itself.
 				if !previewRequested(cmd) {
@@ -72,12 +75,19 @@ on every start.`,
 			if err := p.Start(cmd.Context(), name); err != nil {
 				return err
 			}
-			if inst, err := p.Status(cmd.Context(), name); err == nil {
+			inst, statusErr := p.Status(cmd.Context(), name)
+			if statusErr == nil {
 				renderMounts(w, inst.Mounts, jsonOutput(cmd))
 				renderGitWarnings(w, cmd.ErrOrStderr(), inst.Mounts, jsonOutput(cmd))
 				renderConfinement(w, inst.Confinement, jsonOutput(cmd))
 			}
-			return retryPendingAgentInstall(cmd.Context(), w, p, name)
+			if err := retryPendingAgentInstall(cmd.Context(), w, p, name); err != nil {
+				return err
+			}
+			if statusErr == nil {
+				return ensureReview(cmd.Context(), reviewOut(cmd), p, name, inst.Mounts)
+			}
+			return nil
 		},
 	}
 

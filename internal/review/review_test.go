@@ -388,9 +388,12 @@ func TestSetup_RefusesNonEmptyTarget(t *testing.T) {
 
 func TestParseList_RejectsMalformed(t *testing.T) {
 	sha := strings.Repeat("a", 40)
-	good := "T\x00default\x00" + sha + "\x00" + sha + "\x00C\x00-\x00F\x00-\x00U\x00-\x00"
+	good := "noise from a profile\nagentctl-tasks-v1\x00T\x00default\x00" + sha + "\x00" + sha + "\x00C\x00-\x00F\x00-\x00U\x00-\x00"
 	if _, err := parseList([]byte(good)); err != nil {
 		t.Fatalf("parseList(good) = %v", err)
+	}
+	if _, err := parseList([]byte("T\x00")); err == nil {
+		t.Error("parseList without the header succeeded")
 	}
 	for name, in := range map[string]string{
 		"bad sha":       "T\x00default\x00nope\x00\x00C\x00-\x00F\x00-\x00U\x00-\x00",
@@ -400,7 +403,7 @@ func TestParseList_RejectsMalformed(t *testing.T) {
 		"bad porcelain": "T\x00default\x00" + sha + "\x00\x00C\x00-\x00F\x00-\x00U\x00ab\x00-\x00",
 		"stray token":   "X\x00",
 	} {
-		if _, err := parseList([]byte(in)); err == nil {
+		if _, err := parseList([]byte("agentctl-tasks-v1\x00" + in)); err == nil {
 			t.Errorf("parseList(%s) succeeded, want an error", name)
 		}
 	}

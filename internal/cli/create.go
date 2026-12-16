@@ -182,6 +182,9 @@ func newCreateCmd() *cobra.Command {
 			if err := gateMounts(w, providerName, p, instSpec.Mounts, fp); err != nil {
 				return err
 			}
+			if err := checkReviewMount(cmd.Context(), name, instSpec.Mounts); err != nil {
+				return err
+			}
 			if agentName != "" {
 				instSpec.DefaultUser = agentName
 			}
@@ -240,6 +243,11 @@ func newCreateCmd() *cobra.Command {
 				if err := installAgent(cmd.Context(), w, p, name, agentSpec); err != nil {
 					return err
 				}
+				if err := ensureReview(cmd.Context(), reviewOut(cmd), p, name, instSpec.Mounts); err != nil {
+					return err
+				}
+			} else if _, ok := reviewMount(instSpec.Mounts); ok && !jsonOutput(cmd) {
+				fmt.Fprintln(w, "agentctl: review: the project is cloned into the sandbox when it first starts.")
 			}
 			return RenderInstance(w, inst, jsonOutput(cmd))
 		},

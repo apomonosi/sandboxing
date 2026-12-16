@@ -46,7 +46,8 @@ Creates an instance without starting it.
 | `--mount <hostPath[:guestPath][:w\|:ro]>` | Expose a host directory, read-only unless `:w` (repeatable) |
 | `--mount-only <spec>` | Like `--mount`, but replaces the profile's mounts instead of adding to them |
 | `--mount-none` | Expose no host directories at all |
-| `--mount-writable` | Make every mount writable |
+| `--mount-writable` | Make every mount writable (never the review mount) |
+| `--mount-review <dir>` | Review mode: mount this git project read-only; the sandbox works on its own clone and you bring its commits out with `agentctl changes` — see [Review Mode](review-mode.md) |
 | `--cpu-cores`, `--memory`, `--disk-size` | Resource overrides |
 | `--agent <name>` | Just-in-time install a coding agent (`claude`, `codex`, `cursor`, `gemini`, `opencode`, `pi`) — implies `start`; see [Agent Provisioning](agent-provisioning.md) |
 | `--package <name>` | Install a tool into the guest during create, before any `--agent` install (repeatable). Portable names — run `agentctl profile packages` for the table. Requesting packages defers the network ACL until after they're installed; see [Packages](../reference/profile-schema.md#packages) |
@@ -63,7 +64,7 @@ different project — mounts are a per-boot property.
 
 | Flag | Purpose |
 |---|---|
-| `--mount`, `--mount-only`, `--mount-none`, `--mount-writable` | Same as on `create`; rebinds the instance's host directories for this boot onward |
+| `--mount`, `--mount-only`, `--mount-none`, `--mount-writable`, `--mount-review` | Same as on `create`; rebinds the instance's host directories for this boot onward |
 | `--profile <name>` | Named profile whose `mountPolicy` constrains `--mount` (repeatable) |
 
 Mounts are **sticky**: passing no mount flag reuses whatever was applied last,
@@ -123,6 +124,33 @@ anything else is an error rather than being silently ignored.
 
 Opens a console/display viewer. See [Viewing a Sandbox](view-and-console.md)
 for why this never does raw X11 forwarding. Supports `--preview`/`--dry-run`.
+
+## Review mode
+
+See [Review Mode](review-mode.md) for the workflow and what each step
+checks.
+
+### `agentctl task new <name> <task> [--from <branch>]` / `task list <name>` / `task delete <name> <task> [--force]`
+
+Manage a review sandbox's tasks: each is a branch `agent/<task>` in its own
+worktree. `new` starts from the host repository's `HEAD`, or `--from` a
+branch or tag in it. `delete` refuses a task with uncommitted changes or
+commits that haven't been fetched, unless `--force`.
+
+### `agentctl changes list|diff|show|fetch|merge|apply|discard`
+
+| Command | Purpose |
+|---|---|
+| `changes list <name> [<task>]` | Each task's commits, changed files and uncommitted files, with protected paths marked |
+| `changes diff <name> <task> [--uncommitted] [<path>...]` | A task's diff from its base, or its uncommitted changes |
+| `changes show <name> <task> <path> [--uncommitted]` | One file as of the task's last commit, or in its worktree |
+| `changes fetch <name> <task>` | Import the task's commits as `refs/agentctl/<name>/<task>`, checking every object |
+| `changes merge <name> <task> [--merge-commit] [--allow-protected]` | Merge the fetched task into the current branch, fast-forward only unless `--merge-commit` |
+| `changes apply <name> <task> <path>... [--allow-protected]` | Copy uncommitted files out of the task's worktree |
+| `changes discard <name> <task> [<path>...]` | Throw away uncommitted changes in the sandbox |
+
+`list`, `fetch`, `merge` and `apply` take `--profile` to choose whose
+`mountPolicy.protectedPaths` apply (default: the default profile).
 
 ## Images
 

@@ -10,6 +10,7 @@ import (
 	"github.com/apomonosi/sandboxing/internal/gitcheck"
 	"github.com/apomonosi/sandboxing/internal/profile"
 	"github.com/apomonosi/sandboxing/internal/provider"
+	"github.com/apomonosi/sandboxing/internal/review"
 )
 
 // mountFlags is the shared --mount flag set. Both `create` and `start`
@@ -25,6 +26,9 @@ type mountFlags struct {
 	only     []string
 	none     bool
 	writable bool
+	// review is --mount-review: the git project mounted read-only at
+	// review.MountPoint, which puts the sandbox in review mode.
+	review string
 }
 
 func (f *mountFlags) register(cmd *cobra.Command) {
@@ -34,6 +38,8 @@ func (f *mountFlags) register(cmd *cobra.Command) {
 		"like --mount, but replaces the profile's mounts instead of adding to them (repeatable)")
 	cmd.Flags().BoolVar(&f.none, "mount-none", false, "expose no host directories at all")
 	cmd.Flags().BoolVar(&f.writable, "mount-writable", false, "make every mount writable")
+	cmd.Flags().StringVar(&f.review, "mount-review", "",
+		"review mode: mount this git project read-only; the sandbox works on its own clone, and you bring its commits out with `agentctl changes`")
 }
 
 // changed reports whether the user passed any mount flag. `start` uses
@@ -45,7 +51,7 @@ func (f *mountFlags) register(cmd *cobra.Command) {
 // an explicitly empty value is still a signal, matching how Cobra reports
 // every other flag on these commands.
 func (f *mountFlags) changed(cmd *cobra.Command) bool {
-	for _, name := range []string{"mount", "mount-only", "mount-none", "mount-writable"} {
+	for _, name := range []string{"mount", "mount-only", "mount-none", "mount-writable", "mount-review"} {
 		if cmd.Flags().Changed(name) {
 			return true
 		}
@@ -81,6 +87,12 @@ func (f *mountFlags) apply(policy profile.Policy) (profile.Policy, error) {
 		for i := range policy.Mounts {
 			policy.Mounts[i].Writable = true
 		}
+	}
+	// Added after --mount-writable, which must never reach it: the review
+	// mount being read-only is the point of review mode. --mount-none
+	// doesn't remove it either: it names the other mounts.
+	if f.review != "" {
+		policy.Mounts = append(policy.Mounts, profile.Mount{HostPath: f.review, GuestPath: review.MountPoint})
 	}
 	return policy, nil
 }
@@ -140,6 +152,9 @@ func renderMounts(w io.Writer, mounts []provider.Mount, jsonOutput bool) {
 		access := "read-only"
 		if m.Writable {
 			access = "writable"
+		}
+		if m.GuestPath == review.MountPoint {
+			access += ", review"
 		}
 		fmt.Fprintf(w, "  %s -> %s (%s)\n", m.HostPath, m.GuestPath, access)
 	}

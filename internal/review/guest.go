@@ -78,10 +78,12 @@ git update-ref -d "refs/agentctl/bases/$task" 2>/dev/null || true
 //	F (status path)* -
 //	U (porcelain-entry)* -
 //
-// "-" ends a section: it can't be a commit ID, a status letter or a
+// after a start marker (anything before it, such as a guest login
+// profile's chatter, is skipped). "-" ends a section: it can't be a commit ID, a status letter or a
 // porcelain entry, which is at least four characters.
 const listScript = `
 repo=$1 tasks=$2 only=$3
+printf '%s\0' agentctl-tasks-v1
 cd "$repo" 2>/dev/null || exit 0
 git for-each-ref --format='%(refname:lstrip=3)' refs/agentctl/bases/ | while IFS= read -r t; do
 	[ -z "$only" ] || [ "$t" = "$only" ] || continue
@@ -167,7 +169,7 @@ func Setup(ctx context.Context, ex ExecFunc, l Layout) (created bool, base strin
 	if err != nil {
 		return false, "", err
 	}
-	owner := strings.TrimSpace(string(out))
+	owner := lastLine(out)
 	if owner == "exists" {
 		return false, "", nil
 	}
@@ -181,7 +183,7 @@ func Setup(ctx context.Context, ex ExecFunc, l Layout) (created bool, base strin
 	if err != nil {
 		return false, "", err
 	}
-	base, err = parseSHA(strings.TrimSpace(string(out)))
+	base, err = parseSHA(lastLine(out))
 	return true, base, err
 }
 
@@ -201,7 +203,7 @@ func NewTask(ctx context.Context, ex ExecFunc, l Layout, task, from string) (str
 	if err != nil {
 		return "", err
 	}
-	return parseSHA(strings.TrimSpace(string(out)))
+	return parseSHA(lastLine(out))
 }
 
 // DeleteTask removes a task's worktree, branch and base ref. Without
@@ -268,6 +270,14 @@ func List(ctx context.Context, ex ExecFunc, l Layout, only string) ([]Task, erro
 	return tasks, nil
 }
 
+// lastLine returns the last non-empty line of a one-line answer. Lima
+// runs guest commands through a login shell, so anything a guest profile
+// prints comes first; the answer is always the last line.
+func lastLine(out []byte) string {
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
 var shaRE = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 func parseSHA(s string) (string, error) {
@@ -291,6 +301,12 @@ const maxPath = 4096
 // parseList parses listScript's output. It is strict: the sandbox wrote
 // it, so anything that doesn't fit the format is an error, not a guess.
 func parseList(out []byte) ([]Task, error) {
+	const marker = "agentctl-tasks-v1\x00"
+	at := bytes.Index(out, []byte(marker))
+	if at < 0 {
+		return nil, fmt.Errorf("review: the sandbox's task listing is missing its header")
+	}
+	out = out[at+len(marker):]
 	toks := bytes.Split(out, []byte{0})
 	if len(toks) > 0 && len(toks[len(toks)-1]) == 0 {
 		toks = toks[:len(toks)-1]
