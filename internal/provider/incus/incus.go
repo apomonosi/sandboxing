@@ -409,7 +409,7 @@ func (p *Provider) Exec(ctx context.Context, name string, opts provider.ExecOpti
 	if err != nil {
 		return -1, fmt.Errorf("resolving default user: %w", err)
 	}
-	return p.runner.RunStream(ctx, binary, buildExecArgs(name, opts.Command, u), opts.Stdin, opts.Stdout, opts.Stderr)
+	return p.runner.RunStream(ctx, binary, withExecOptions(buildExecArgs(name, opts.Command, u), opts.Workdir, opts.TTY), opts.Stdin, opts.Stdout, opts.Stderr)
 }
 
 func (p *Provider) Shell(ctx context.Context, name string, opts provider.ShellOptions) error {
@@ -420,7 +420,7 @@ func (p *Provider) Shell(ctx context.Context, name string, opts provider.ShellOp
 	if err != nil {
 		return fmt.Errorf("resolving default user: %w", err)
 	}
-	_, err = p.runner.RunStream(ctx, binary, buildShellArgs(name, u), opts.Stdin, opts.Stdout, opts.Stderr)
+	_, err = p.runner.RunStream(ctx, binary, withExecOptions(buildShellArgs(name, u), opts.Workdir, provider.TTYAuto), opts.Stdin, opts.Stdout, opts.Stderr)
 	return err
 }
 

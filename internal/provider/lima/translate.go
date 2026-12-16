@@ -2,6 +2,8 @@ package lima
 
 import (
 	"fmt"
+	"io"
+	"os"
 
 	"github.com/apomonosi/sandboxing/internal/provider"
 )
@@ -242,4 +244,40 @@ func buildShellArgs(name string, root bool) []string {
 		return []string{"shell", name, "--", "sudo", "-i"}
 	}
 	return []string{"shell", name}
+}
+
+// withWorkdir puts `--workdir <dir>` on arguments from buildExecArgs or
+// buildShellArgs, before the instance name where limactl reads its own
+// flags. limactl runs `cd <dir> || exit 1` before the command, so a
+// missing directory fails the command instead of running it elsewhere.
+func withWorkdir(args []string, workdir string) []string {
+	if workdir == "" || len(args) == 0 {
+		return args
+	}
+	out := []string{args[0], "--workdir", workdir}
+	return append(out, args[1:]...)
+}
+
+// checkTTY reports a TTY mode limactl can't honour. `limactl shell` has
+// no flag for it: it asks ssh for a terminal exactly when its own stdout
+// is one, so the only way to get the mode asked for is for stdout to
+// match it.
+func checkTTY(mode provider.TTYMode, stdout io.Writer) error {
+	term := isTerminal(stdout)
+	switch {
+	case mode == provider.TTYForce && !term:
+		return fmt.Errorf("lima: --tty needs agentctl's output to be a terminal: limactl allocates one exactly when it is")
+	case mode == provider.TTYDisable && term:
+		return fmt.Errorf("lima: --no-tty needs agentctl's output to be redirected: limactl allocates a terminal whenever it is a terminal")
+	}
+	return nil
+}
+
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }

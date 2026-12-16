@@ -83,11 +83,11 @@ func (p *Provider) PreviewDelete(name string, force bool) []provider.Command {
 // preview. The parameters exist purely to satisfy the shared interface
 // shape.
 func (p *Provider) PreviewExec(ctx context.Context, name string, opts provider.ExecOptions) ([]provider.Command, error) {
-	return []provider.Command{cmd(buildExecArgs(name, opts.Command, opts.Root))}, nil
+	return []provider.Command{cmd(withWorkdir(buildExecArgs(name, opts.Command, opts.Root), opts.Workdir))}, nil
 }
 
 func (p *Provider) PreviewShell(ctx context.Context, name string, opts provider.ShellOptions) ([]provider.Command, error) {
-	return []provider.Command{cmd(buildShellArgs(name, opts.Root))}, nil
+	return []provider.Command{cmd(withWorkdir(buildShellArgs(name, opts.Root), opts.Workdir))}, nil
 }
 
 // PreviewView and PreviewImagePull return nil: both are unreachable in

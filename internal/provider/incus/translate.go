@@ -524,3 +524,40 @@ func joinPorts(ports []int) string {
 	}
 	return out
 }
+
+// withExecOptions applies a command's working directory and TTY mode to
+// arguments from buildExecArgs or buildShellArgs. A Workdir replaces the
+// --cwd execUserArgs set to the user's home (or adds one, for root, whose
+// default is /root). -t/-T go before `--`, where incus reads its own
+// flags; TTYAuto adds neither, keeping Incus's own terminal detection.
+func withExecOptions(args []string, workdir string, tty provider.TTYMode) []string {
+	sep := len(args)
+	for i, a := range args {
+		if a == "--" {
+			sep = i
+			break
+		}
+	}
+	head := append([]string(nil), args[:sep]...)
+	tail := args[sep:]
+	if workdir != "" {
+		replaced := false
+		for i := 0; i+1 < len(head); i++ {
+			if head[i] == "--cwd" {
+				head[i+1] = workdir
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			head = append(head, "--cwd", workdir)
+		}
+	}
+	switch tty {
+	case provider.TTYForce:
+		head = append(head, "-t")
+	case provider.TTYDisable:
+		head = append(head, "-T")
+	}
+	return append(head, tail...)
+}

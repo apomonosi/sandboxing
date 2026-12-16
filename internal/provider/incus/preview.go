@@ -133,7 +133,7 @@ func (p *Provider) PreviewExec(ctx context.Context, name string, opts provider.E
 	if err != nil {
 		return nil, fmt.Errorf("resolving default user: %w", err)
 	}
-	return []provider.Command{cmd(buildExecArgs(name, opts.Command, u))}, nil
+	return []provider.Command{cmd(withExecOptions(buildExecArgs(name, opts.Command, u), opts.Workdir, opts.TTY))}, nil
 }
 
 func (p *Provider) PreviewShell(ctx context.Context, name string, opts provider.ShellOptions) ([]provider.Command, error) {
@@ -141,7 +141,7 @@ func (p *Provider) PreviewShell(ctx context.Context, name string, opts provider.
 	if err != nil {
 		return nil, fmt.Errorf("resolving default user: %w", err)
 	}
-	return []provider.Command{cmd(buildShellArgs(name, u))}, nil
+	return []provider.Command{cmd(withExecOptions(buildShellArgs(name, u), opts.Workdir, provider.TTYAuto))}, nil
 }
 
 func (p *Provider) PreviewView(name string, opts provider.ViewOptions) []provider.Command {

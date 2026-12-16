@@ -230,14 +230,22 @@ func (p *Provider) Exec(ctx context.Context, name string, opts provider.ExecOpti
 	if err := p.waitForReady(ctx, name, opts.Stderr); err != nil {
 		return -1, err
 	}
-	return p.runner.RunStream(ctx, binary, buildExecArgs(name, opts.Command, opts.Root), opts.Stdin, opts.Stdout, opts.Stderr)
+	if err := checkTTY(opts.TTY, opts.Stdout); err != nil {
+		return -1, err
+	}
+	return p.runner.RunStream(ctx, binary, withWorkdir(buildExecArgs(name, opts.Command, opts.Root), opts.Workdir), opts.Stdin, opts.Stdout, opts.Stderr)
 }
 
 func (p *Provider) Shell(ctx context.Context, name string, opts provider.ShellOptions) error {
+	if opts.Root && opts.Workdir != "" {
+		// The root shell is `sudo -i`, a login shell that always starts
+		// in root's home, whatever directory limactl changed to first.
+		return fmt.Errorf("lima: shell --root can't start in --workdir: the root shell is a login shell (sudo -i) and starts in /root; run `cd %s` in it instead", opts.Workdir)
+	}
 	if err := p.waitForReady(ctx, name, opts.Stderr); err != nil {
 		return err
 	}
-	_, err := p.runner.RunStream(ctx, binary, buildShellArgs(name, opts.Root), opts.Stdin, opts.Stdout, opts.Stderr)
+	_, err := p.runner.RunStream(ctx, binary, withWorkdir(buildShellArgs(name, opts.Root), opts.Workdir), opts.Stdin, opts.Stdout, opts.Stderr)
 	return err
 }
 

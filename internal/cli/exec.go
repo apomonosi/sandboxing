@@ -33,12 +33,22 @@ func newExecCmd() *cobra.Command {
 			}
 
 			root, _ := cmd.Flags().GetBool("root")
+			workdir, err := workdirFlag(cmd)
+			if err != nil {
+				return err
+			}
+			tty, err := ttyFlags(cmd)
+			if err != nil {
+				return err
+			}
 			execOpts := provider.ExecOptions{
 				Command: command,
 				Stdin:   cmd.InOrStdin(),
 				Stdout:  cmd.OutOrStdout(),
 				Stderr:  cmd.ErrOrStderr(),
 				Root:    root,
+				Workdir: workdir,
+				TTY:     tty,
 			}
 			if handled, err := tryPreviewCtx(cmd, providerName, p, func(ctx context.Context, pv provider.CommandPreviewer) ([]provider.Command, error) {
 				return pv.PreviewExec(ctx, name, execOpts)
@@ -58,5 +68,23 @@ func newExecCmd() *cobra.Command {
 	}
 	cmd.Flags().SetInterspersed(false)
 	addRootFlag(cmd)
+	addWorkdirFlag(cmd)
+	cmd.Flags().BoolP("tty", "t", false, "always give the command a terminal (default: only when agentctl's own input and output are terminals)")
+	cmd.Flags().BoolP("no-tty", "T", false, "never give the command a terminal, so its output arrives byte for byte")
 	return cmd
+}
+
+// ttyFlags turns --tty/--no-tty into a provider.TTYMode.
+func ttyFlags(cmd *cobra.Command) (provider.TTYMode, error) {
+	force, _ := cmd.Flags().GetBool("tty")
+	disable, _ := cmd.Flags().GetBool("no-tty")
+	switch {
+	case force && disable:
+		return provider.TTYAuto, fmt.Errorf("--tty and --no-tty can't be used together")
+	case force:
+		return provider.TTYForce, nil
+	case disable:
+		return provider.TTYDisable, nil
+	}
+	return provider.TTYAuto, nil
 }

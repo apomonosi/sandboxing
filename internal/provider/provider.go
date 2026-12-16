@@ -235,12 +235,31 @@ type StopOptions struct {
 	Timeout time.Duration
 }
 
+// TTYMode says whether the guest command gets a pseudo-terminal.
+type TTYMode int
+
+const (
+	// TTYAuto lets the backend decide, as it always has: Incus allocates
+	// one when stdin and stdout are both terminals, Lima when stdout is.
+	TTYAuto TTYMode = iota
+	// TTYForce always allocates one (`exec -t`), for a full-screen
+	// program whose output isn't going straight to a terminal.
+	TTYForce
+	// TTYDisable never allocates one (`exec -T`), so stdout carries the
+	// command's bytes unchanged: what a binary stream such as a git
+	// bundle needs, since a terminal rewrites line endings.
+	TTYDisable
+)
+
 type ExecOptions struct {
 	Command []string
 	Stdin   io.Reader
 	Stdout  io.Writer
 	Stderr  io.Writer
-	TTY     bool
+	TTY     TTYMode
+	// Workdir, if set, is the absolute guest directory the command runs
+	// in. Empty keeps the backend's default (the user's home).
+	Workdir string
 	// Root, if true, runs as root instead of the instance's provisioned
 	// non-root default user — an explicit, visible opt-out (like
 	// --force-partial and --allow-lan), never removed outright.
@@ -251,6 +270,9 @@ type ShellOptions struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+	// Workdir, if set, is the absolute guest directory the shell starts
+	// in. Empty keeps the backend's default (the user's home).
+	Workdir string
 	// Root, if true, runs as root instead of the instance's provisioned
 	// non-root default user.
 	Root bool

@@ -87,14 +87,17 @@ started confined — the result of the start-time network confinement check:
 
 ## Interactive access
 
-### `agentctl shell <name> [--root]`
+### `agentctl shell <name> [--root] [--workdir <dir>]`
 
 Opens an interactive session, as the instance's provisioned non-root user by
 default (see [Profiles & Policies](profiles-and-policies.md#default-non-root-user)).
 Pass `--root` for a root shell instead. (`login` also works, as a hidden
 alias, for anyone used to that verb from an earlier design — but `shell` is
 the documented name, since "login" implies credential auth against a remote
-account, which this isn't.) Supports `--preview`/`--dry-run`.
+account, which this isn't.) `--workdir` starts the shell in an absolute
+guest directory instead of the home directory; on Lima it can't be combined
+with `--root`, whose `sudo -i` login shell always starts in `/root`.
+Supports `--preview`/`--dry-run`.
 
 ### `agentctl exec <name> -- <command...>` / `agentctl exec --root <name> -- <command...>`
 
@@ -103,6 +106,18 @@ user by default. **`--root` must come before `<name>`**, not after — `exec`
 turns off flag/positional interleaving past the first positional argument
 so that flags meant for the *inner* command (e.g. `exec demo -- ls --root`)
 are never mistaken for agentctl's own. Supports `--preview`/`--dry-run`.
+
+| Flag | Purpose |
+|---|---|
+| `--workdir <dir>` | Run in this absolute guest directory instead of the home directory. A directory that doesn't exist fails the command rather than running it elsewhere |
+| `-t`, `--tty` | Always give the command a terminal, for a full-screen program |
+| `-T`, `--no-tty` | Never give it one, so its output arrives byte for byte (a terminal rewrites line endings) |
+
+With neither `-t` nor `-T`, the backend decides as before: Incus gives the
+command a terminal when agentctl's input and output are both terminals,
+Lima when its output is. Lima has no switch for this, so on Lima `-t`
+needs agentctl's output to be a terminal and `-T` needs it redirected;
+anything else is an error rather than being silently ignored.
 
 ### `agentctl view <name> [--read-only]`
 

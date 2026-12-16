@@ -557,3 +557,25 @@ func contains(args []string, want string) bool {
 	}
 	return false
 }
+
+func TestWithExecOptions(t *testing.T) {
+	nonRoot := buildExecArgs("demo", []string{"ls", "--", "x"}, testUser())
+	got := withExecOptions(nonRoot, "/src/app", provider.TTYDisable)
+	joined := strings.Join(got, " ")
+	if strings.Count(joined, "--cwd") != 1 || !strings.Contains(joined, "--cwd /src/app") {
+		t.Errorf("withExecOptions() = %v, want exactly one --cwd, set to the workdir", got)
+	}
+	if !strings.HasSuffix(joined, "-T -- ls -- x") {
+		t.Errorf("withExecOptions() = %v, want -T just before the first --, and the command untouched", got)
+	}
+
+	root := withExecOptions(buildExecArgs("demo", []string{"id"}, nil), "/srv", provider.TTYForce)
+	if want := []string{"exec", "demo", "--cwd", "/srv", "-t", "--", "id"}; !reflect.DeepEqual(root, want) {
+		t.Errorf("withExecOptions(root) = %v, want %v", root, want)
+	}
+
+	plain := buildExecArgs("demo", []string{"id"}, testUser())
+	if got := withExecOptions(plain, "", provider.TTYAuto); !reflect.DeepEqual(got, plain) {
+		t.Errorf("withExecOptions(no options) = %v, want the args unchanged %v", got, plain)
+	}
+}
