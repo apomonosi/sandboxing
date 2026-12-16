@@ -55,7 +55,7 @@ In review mode the project is mounted **read-only**, and your repository's
 |---|---|
 | `changes list <sandbox> [<task>]` | Nothing. Lists each task's commits, changed files and uncommitted files, as the sandbox reports them |
 | `changes diff <sandbox> <task> [--uncommitted] [<path>...]` | Nothing. Prints the diff |
-| `changes show <sandbox> <task> <path> [--uncommitted]` | Nothing. Prints one file as of the task's last commit, or as it is in its worktree |
+| `changes show <sandbox> <task> <path> [--base\|--uncommitted]` | Nothing. Prints one file as of the task's last commit, as of its start (`--base`), or as it is in its worktree |
 | `changes fetch <sandbox> <task>` | Adds the task's commits to your repository as `refs/agentctl/<sandbox>/<task>`. Your branch, `HEAD` and files stay as they are |
 | `changes merge <sandbox> <task>` | Fast-forwards your current branch to the fetched task (`--merge-commit` for a merge commit instead) |
 | `changes apply <sandbox> <task> <path>...` | Copies uncommitted files from the task's worktree into your project |

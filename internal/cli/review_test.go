@@ -121,9 +121,38 @@ func TestCLI_ReviewMode_EndToEnd(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(wt, "main.go"), []byte("package main\n"), 0o644)
 	os.WriteFile(filepath.Join(wt, ".github", "workflows", "ci.yml"), []byte("on: push\n"), 0o644)
+	os.WriteFile(filepath.Join(wt, "README.md"), []byte("hi there\n"), 0o644)
 	runGit(t, wt, "add", "-A")
 	runGit(t, wt, "commit", "-q", "-m", "add main and ci")
 	os.WriteFile(filepath.Join(wt, "notes.txt"), []byte("wip\n"), 0o644)
+	os.WriteFile(filepath.Join(wt, "README.md"), []byte("hi there, again\n"), 0o644)
+
+	// The three versions of a file the extension diffs between.
+	for _, c := range []struct {
+		flags []string
+		want  string
+	}{
+		{[]string{"--base"}, "hi\n"},
+		{nil, "hi there\n"},
+		{[]string{"--uncommitted"}, "hi there, again\n"},
+	} {
+		args := append([]string{"changes", "show", "demo", "default", "README.md"}, c.flags...)
+		if out, err := executeProvider(t, p, args...); err != nil || out != c.want {
+			t.Errorf("changes show %v = %q, %v; want %q", c.flags, out, err, c.want)
+		}
+	}
+	if _, err := executeProvider(t, p, "changes", "show", "demo", "default", "README.md", "--base", "--uncommitted"); err == nil {
+		t.Error("changes show --base --uncommitted: want an error")
+	}
+
+	out, err = executeProvider(t, p, "--output", "json", "status", "demo")
+	if err != nil {
+		t.Fatalf("status: %v\n%s", err, out)
+	}
+	var st instanceJSON
+	if err := json.Unmarshal([]byte(out), &st); err != nil || st.Mode != ModeReview || st.ReviewProject != project {
+		t.Errorf("status --output json = %+v (%v), want review mode for %s\n%s", st, err, project, out)
+	}
 
 	out, err = executeProvider(t, p, "--output", "json", "changes", "list", "demo")
 	if err != nil {

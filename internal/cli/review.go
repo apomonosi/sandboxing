@@ -427,18 +427,30 @@ them, or apply single uncommitted files.`,
 
 	show := &cobra.Command{
 		Use:   "show <name> <task> <path>",
-		Short: "Print one file as of the task's last commit (or, with --uncommitted, as it is in its worktree)",
+		Short: "Print one file as of the task's last commit (or its start, with --base, or its worktree, with --uncommitted)",
 		Args:  cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			unc, _ := cmd.Flags().GetBool("uncommitted")
+			base, _ := cmd.Flags().GetBool("base")
+			if unc && base {
+				return fmt.Errorf("--uncommitted and --base can't be used together")
+			}
+			from := review.ShowTip
+			switch {
+			case unc:
+				from = review.ShowWorktree
+			case base:
+				from = review.ShowBase
+			}
 			t, err := resolveReview(cmd, args[0])
 			if err != nil {
 				return err
 			}
-			unc, _ := cmd.Flags().GetBool("uncommitted")
-			return review.Show(cmd.Context(), t.exec, t.layout, args[1], args[2], unc, terminalSafe(cmd.OutOrStdout()))
+			return review.Show(cmd.Context(), t.exec, t.layout, args[1], args[2], from, terminalSafe(cmd.OutOrStdout()))
 		},
 	}
 	show.Flags().Bool("uncommitted", false, "print the file as it is in the worktree")
+	show.Flags().Bool("base", false, "print the file as of the commit the task started from")
 
 	fetch := &cobra.Command{
 		Use:   "fetch <name> <task>",

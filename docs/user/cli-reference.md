@@ -50,6 +50,7 @@ Creates an instance without starting it.
 | `--mount-review <dir>` | Review mode: mount this git project read-only; the sandbox works on its own clone and you bring its commits out with `agentctl changes` — see [Review Mode](review-mode.md) |
 | `--cpu-cores`, `--memory`, `--disk-size` | Resource overrides |
 | `--agent <name>` | Just-in-time install a coding agent (`claude`, `codex`, `cursor`, `gemini`, `opencode`, `pi`) — implies `start`; see [Agent Provisioning](agent-provisioning.md) |
+| `--plan` | Print the policy the sandbox would get and create nothing: its mode, every egress allowlist entry with where it came from (`allow`, `preset:<name>`, `agent:<name>`), LAN access, published ports, mounts and packages. With `--output json`, a document with `schemaVersion` |
 | `--package <name>` | Install a tool into the guest during create, before any `--agent` install (repeatable). Portable names — run `agentctl profile packages` for the table. Requesting packages defers the network ACL until after they're installed; see [Packages](../reference/profile-schema.md#packages) |
 
 Supports `--preview`/`--dry-run` (see [Preview Mode](preview-mode.md)); with
@@ -85,6 +86,19 @@ Show instances. `status` shows one instance's detail (IPs, image, profiles,
 created time, and — on Lima under macOS, for a running instance agentctl
 started confined — the result of the start-time network confinement check:
 `verified` or `unverified`; also `confinement` under `--output json`).
+Both also show the sandbox's **mode**: `review` (a project mounted for
+review, nothing writable), `live` (at least one writable mount) or
+`isolated`; under `--output json`, `mode` and, for a review sandbox,
+`reviewProject`.
+
+### `agentctl version`
+
+Prints agentctl's version. With `--output json`, also `jsonSchema`: the
+version of every `--output json` document taken together (`list`,
+`status`, `create --plan`, `changes list`). It goes up only when a field
+changes meaning or is removed; new fields don't change it. The VS Code
+extension refuses to work with an agentctl whose `jsonSchema` it doesn't
+know.
 
 ## Interactive access
 
@@ -156,7 +170,7 @@ commits that haven't been fetched, unless `--force`.
 |---|---|
 | `changes list <name> [<task>]` | Each task's commits, changed files and uncommitted files, with protected paths marked |
 | `changes diff <name> <task> [--uncommitted] [<path>...]` | A task's diff from its base, or its uncommitted changes |
-| `changes show <name> <task> <path> [--uncommitted]` | One file as of the task's last commit, or in its worktree |
+| `changes show <name> <task> <path> [--base\|--uncommitted]` | One file as of the task's last commit, as of the commit it started from (`--base`), or in its worktree |
 | `changes fetch <name> <task>` | Import the task's commits as `refs/agentctl/<name>/<task>`, checking every object |
 | `changes merge <name> <task> [--merge-commit] [--allow-protected]` | Merge the fetched task into the current branch, fast-forward only unless `--merge-commit` |
 | `changes apply <name> <task> <path>... [--allow-protected]` | Copy uncommitted files out of the task's worktree |

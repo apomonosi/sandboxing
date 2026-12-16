@@ -77,6 +77,7 @@ so explicitly instead of failing with a raw error — see
 		newProfileCmd(),
 		newConfigCmd(),
 		newEgressProxyCmd(),
+		newVersionCmd(),
 	)
 	return root
 }

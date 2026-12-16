@@ -18,9 +18,13 @@ func newTabWriter(w io.Writer) *tabwriter.Writer {
 // jsonOutput, as an indented JSON array.
 func RenderInstances(w io.Writer, instances []provider.Instance, jsonOutput bool) error {
 	if jsonOutput {
+		out := make([]instanceJSON, len(instances))
+		for i := range instances {
+			out[i] = newInstanceJSON(&instances[i])
+		}
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
-		return enc.Encode(instances)
+		return enc.Encode(out)
 	}
 	tw := newTabWriter(w)
 	fmt.Fprintln(tw, "NAME\tSTATUS\tIMAGE\tIPS")
@@ -35,7 +39,7 @@ func RenderInstance(w io.Writer, inst *provider.Instance, jsonOutput bool) error
 	if jsonOutput {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
-		return enc.Encode(inst)
+		return enc.Encode(newInstanceJSON(inst))
 	}
 	tw := newTabWriter(w)
 	fmt.Fprintf(tw, "Name:\t%s\n", inst.Name)
@@ -50,6 +54,7 @@ func RenderInstance(w io.Writer, inst *provider.Instance, jsonOutput bool) error
 	if inst.Confinement != "" {
 		fmt.Fprintf(tw, "Confinement:\t%s\n", inst.Confinement)
 	}
+	fmt.Fprintf(tw, "Mode:\t%s\n", sandboxMode(inst.Mounts))
 	return tw.Flush()
 }
 
@@ -76,4 +81,46 @@ func RenderCapabilityJSON(w io.Writer, providerName string, cap provider.Capabil
 		Plan:        cap.Plan,
 		TrackingURL: cap.TrackingURL,
 	})
+}
+
+// Sandbox modes, as list, status and create --plan report them.
+const (
+	// ModeLive: at least one host directory is writable from the guest.
+	ModeLive = "live"
+	// ModeReview: a project is mounted read-only for review (see
+	// --mount-review), and nothing is writable.
+	ModeReview = "review"
+	// ModeIsolated: no review mount and nothing writable.
+	ModeIsolated = "isolated"
+)
+
+// sandboxMode says how a mount set exposes the host. Live wins over
+// review: a writable mount is what matters for the host's safety.
+func sandboxMode(mounts []provider.Mount) string {
+	for _, m := range mounts {
+		if m.Writable {
+			return ModeLive
+		}
+	}
+	if _, ok := reviewMount(mounts); ok {
+		return ModeReview
+	}
+	return ModeIsolated
+}
+
+// instanceJSON is an instance as list and status print it under
+// --output json: the provider's fields plus what agentctl derives.
+type instanceJSON struct {
+	provider.Instance
+	Mode string `json:"mode"`
+	// ReviewProject is the host project of a review sandbox.
+	ReviewProject string `json:"reviewProject,omitempty"`
+}
+
+func newInstanceJSON(inst *provider.Instance) instanceJSON {
+	j := instanceJSON{Instance: *inst, Mode: sandboxMode(inst.Mounts)}
+	if m, ok := reviewMount(inst.Mounts); ok {
+		j.ReviewProject = m.HostPath
+	}
+	return j
 }

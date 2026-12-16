@@ -141,7 +141,11 @@ func newCreateCmd() *cobra.Command {
 				// sandbox's network protection off wholesale, and a
 				// sandbox that silently has no policy is worse than one
 				// that visibly has none.
-				fmt.Fprintln(w, "agentctl: WARNING --no-network-policy: no network ACL will be applied; this sandbox gets unrestricted egress.")
+				warnW := w
+				if jsonOutput(cmd) {
+					warnW = cmd.ErrOrStderr()
+				}
+				fmt.Fprintln(warnW, "agentctl: WARNING --no-network-policy: no network ACL will be applied; this sandbox gets unrestricted egress.")
 			}
 			if policy.Network.DenyLAN && !unrestricted {
 				if err := gateOrBlock(w, providerName, p.Capabilities().Get(provider.FeatureDenyLAN), fp); err != nil {
@@ -187,6 +191,10 @@ func newCreateCmd() *cobra.Command {
 			}
 			if agentName != "" {
 				instSpec.DefaultUser = agentName
+			}
+
+			if plan, _ := cmd.Flags().GetBool("plan"); plan {
+				return renderCreatePlan(w, buildCreatePlan(name, providerName, resolvedImage, profileNames, agentSpec, policy, instSpec.Mounts, instSpec.Packages, unrestricted), jsonOutput(cmd))
 			}
 
 			if handled, err := tryPreview(cmd, providerName, p, func(pv provider.CommandPreviewer) []provider.Command {
@@ -253,6 +261,7 @@ func newCreateCmd() *cobra.Command {
 		},
 	}
 
+	cmd.Flags().Bool("plan", false, "print the resolved policy (network, mounts, mode, packages) and create nothing")
 	cmd.Flags().StringVar(&image, "image", "", "image reference to create the instance from")
 	cmd.Flags().StringVar(&specFile, "spec", "", "path to a Spec YAML file (see docs/reference); mutually exclusive with --image/--profile")
 	cmd.Flags().StringSliceVar(&profiles, "profile", nil, "named security profile(s) to apply, in order (repeatable)")

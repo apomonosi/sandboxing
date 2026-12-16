@@ -114,7 +114,9 @@ repo=$1 tasks=$2 task=$3 mode=$4 p=$5
 if [ "$mode" = worktree ]; then
 	exec cat -- "$tasks/$task/$p"
 fi
-exec git -C "$repo" cat-file blob "refs/heads/agent/$task:$p"
+ref="refs/heads/agent/$task"
+[ "$mode" = base ] && ref="refs/agentctl/bases/$task"
+exec git -C "$repo" cat-file blob "$ref:$p"
 `
 
 const bundleScript = `
@@ -465,9 +467,21 @@ func Diff(ctx context.Context, ex ExecFunc, l Layout, task string, worktree bool
 	return err
 }
 
-// Show writes one file's content as of the task's tip, or as it is in
-// its worktree, to w.
-func Show(ctx context.Context, ex ExecFunc, l Layout, task, p string, worktree bool, w io.Writer) error {
+// ShowFrom says which version of a file Show prints.
+type ShowFrom int
+
+const (
+	// ShowTip: as of the task's last commit.
+	ShowTip ShowFrom = iota
+	// ShowBase: as of the commit the task started from.
+	ShowBase
+	// ShowWorktree: as it is in the task's worktree, uncommitted changes
+	// included.
+	ShowWorktree
+)
+
+// Show writes one file's content, as from says, to w.
+func Show(ctx context.Context, ex ExecFunc, l Layout, task, p string, from ShowFrom, w io.Writer) error {
 	if err := ValidateTask(task); err != nil {
 		return err
 	}
@@ -475,9 +489,9 @@ func Show(ctx context.Context, ex ExecFunc, l Layout, task, p string, worktree b
 	if err != nil {
 		return err
 	}
-	mode := "committed"
-	if worktree {
-		mode = "worktree"
+	mode := map[ShowFrom]string{ShowTip: "committed", ShowBase: "base", ShowWorktree: "worktree"}[from]
+	if mode == "" {
+		return fmt.Errorf("review: unknown ShowFrom %d", from)
 	}
 	_, err = run(ctx, ex, guestCmd{script: showScript, args: []string{l.Repo, l.Tasks, task, mode, c}, stdout: w})
 	return err
