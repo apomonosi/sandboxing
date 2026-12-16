@@ -353,6 +353,9 @@ func (p *Provider) ApplyNetworkPolicy(ctx context.Context, name string, policy p
 	if err := egress.WritePolicy(paths.Policy, toEgressPolicy(policy)); err != nil {
 		return err
 	}
+	if err := p.restartStaleProxy(ctx, name, paths); err != nil {
+		return err
+	}
 	data, err := json.Marshal(policy)
 	if err != nil {
 		return err

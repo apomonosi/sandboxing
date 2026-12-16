@@ -238,3 +238,15 @@ func TestLoadPolicy_RejectsDamagedFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicyFormat(t *testing.T) {
+	if got := (Policy{Allow: []AllowRule{{Domain: "pypi.org", Ports: []int{443}}}}).Format(); got != 1 {
+		t.Errorf("plain policy: format %d, want 1", got)
+	}
+	if got := (Policy{Allow: []AllowRule{{Domain: "llm.corp.example", Ports: []int{443}, LAN: true}}}).Format(); got != 2 {
+		t.Errorf("policy with a lan rule: format %d, want 2", got)
+	}
+	if PolicyFormat < (Policy{Allow: []AllowRule{{LAN: true}}}).Format() {
+		t.Error("PolicyFormat is older than a format Policy.Format can ask for")
+	}
+}

@@ -24,6 +24,45 @@ var (
 // (keeping a single previous generation, <log>.1).
 const maxLogSize = 10 << 20
 
+// PolicyFormat is the newest policy file format this proxy reads. A proxy
+// rejects a policy with fields it doesn't know and denies everything, so
+// a proxy started by an older agentctl must be restarted before it is
+// given a policy in a newer format (see RunningFormat).
+//
+//	1: domain and ports (proxies that record no format)
+//	2: adds an allow rule's lan flag
+const PolicyFormat = 2
+
+// formatPath is where a proxy records the PolicyFormat it reads, beside
+// its PID file.
+func formatPath(pidFile string) string { return pidFile + ".format" }
+
+// writeFormat records, for the proxy with this PID, the policy format it
+// reads.
+func writeFormat(pidFile string, pid int) error {
+	return os.WriteFile(formatPath(pidFile), []byte(fmt.Sprintf("%d %d\n", pid, PolicyFormat)), 0o600)
+}
+
+// RunningFormat reports whether a live proxy holds pidFile and, if so,
+// which policy format it reads: what it recorded, or 1 for a proxy that
+// recorded nothing (or whose record names another PID, left by an earlier
+// proxy).
+func RunningFormat(pidFile string) (running bool, format int, err error) {
+	running, pid, err := lockStatus(pidFile)
+	if err != nil || !running {
+		return running, 0, err
+	}
+	data, err := os.ReadFile(formatPath(pidFile))
+	if err != nil {
+		return true, 1, nil
+	}
+	var recPID, recFormat int
+	if _, err := fmt.Sscanf(string(data), "%d %d", &recPID, &recFormat); err != nil || recPID != pid || recFormat < 1 {
+		return true, 1, nil
+	}
+	return true, recFormat, nil
+}
+
 // Running reports whether a live proxy holds pidFile.
 func Running(pidFile string) (bool, error) {
 	running, _, err := lockStatus(pidFile)

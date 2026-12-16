@@ -57,6 +57,17 @@ type AllowRule struct {
 	LAN bool `json:"lan,omitempty"`
 }
 
+// Format is the oldest PolicyFormat a proxy must read to enforce p as
+// written: 2 if a rule uses the lan flag, else 1.
+func (p Policy) Format() int {
+	for _, r := range p.Allow {
+		if r.LAN {
+			return 2
+		}
+	}
+	return 1
+}
+
 // denyAll is what a proxy enforces when its policy file is missing or
 // unreadable: nothing is allowed, so a broken setup fails closed.
 var denyAll = Policy{DenyLAN: true}

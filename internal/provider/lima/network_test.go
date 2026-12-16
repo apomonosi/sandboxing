@@ -48,6 +48,7 @@ func newTestProvider(t *testing.T, r provider.Runner, confine bool) (*Provider, 
 type fakeProxy struct {
 	log      *[][]string
 	running  bool
+	format   int // the policy format a running proxy reads; 0 means egress.PolicyFormat
 	starts   []proxyStart
 	stops    int
 	startErr error
@@ -67,6 +68,16 @@ func (f *fakeProxy) record(ev ...string) {
 
 func (f *fakeProxy) Running(egressPaths) (bool, error) { return f.running, nil }
 
+func (f *fakeProxy) Format(egressPaths) (bool, int, error) {
+	if !f.running {
+		return false, 0, nil
+	}
+	if f.format == 0 {
+		return true, egress.PolicyFormat, nil
+	}
+	return true, f.format, nil
+}
+
 func (f *fakeProxy) Start(_ context.Context, c provider.Command, paths egressPaths, port int) error {
 	f.record("<proxy-start>", strconv.Itoa(port))
 	if f.startErr != nil {
@@ -74,6 +85,7 @@ func (f *fakeProxy) Start(_ context.Context, c provider.Command, paths egressPat
 	}
 	f.starts = append(f.starts, proxyStart{cmd: c, paths: paths, port: port})
 	f.running = true
+	f.format = 0 // started by this agentctl
 	return nil
 }
 
@@ -885,6 +897,43 @@ func TestApplyNetworkPolicy_ConfinedRewritesPolicy(t *testing.T) {
 	pol, err := egress.LoadPolicy(paths.Policy)
 	if err != nil || pol.DenyLAN || len(pol.Allow) != 1 {
 		t.Errorf("policy = %+v, %v; want the second policy", pol, err)
+	}
+}
+
+// A proxy an older agentctl started can't read a policy with lan rules
+// and would deny everything, so ApplyNetworkPolicy restarts it on the
+// recorded port; one that can read the policy keeps running, connections
+// and all.
+func TestApplyNetworkPolicy_RestartsOutdatedProxy(t *testing.T) {
+	p, fp := newTestProvider(t, newFakeLima(), true)
+	ctx := context.Background()
+	if err := updateInstanceState("demo", func(st *instanceState) { st.EgressProxyPort = 50002 }); err != nil {
+		t.Fatal(err)
+	}
+	fp.running, fp.format = true, 1
+
+	plain := provider.NetworkPolicy{DenyLAN: true, Allow: []provider.AllowRule{{Domain: "pypi.org", Ports: []int{443}}}}
+	if err := p.ApplyNetworkPolicy(ctx, "demo", plain); err != nil {
+		t.Fatalf("ApplyNetworkPolicy: %v", err)
+	}
+	if fp.stops != 0 || len(fp.starts) != 0 {
+		t.Fatalf("an old proxy that can read the policy was restarted (stops %d, starts %d)", fp.stops, len(fp.starts))
+	}
+
+	lan := plain
+	lan.Allow = append(lan.Allow, provider.AllowRule{Domain: "llm.corp.example", Ports: []int{443}, LAN: true})
+	if err := p.ApplyNetworkPolicy(ctx, "demo", lan); err != nil {
+		t.Fatalf("ApplyNetworkPolicy: %v", err)
+	}
+	if fp.stops != 1 || len(fp.starts) != 1 || fp.starts[0].port != 50002 {
+		t.Fatalf("outdated proxy: stops %d, starts %+v; want one restart on 50002", fp.stops, fp.starts)
+	}
+
+	if err := p.ApplyNetworkPolicy(ctx, "demo", lan); err != nil {
+		t.Fatalf("ApplyNetworkPolicy: %v", err)
+	}
+	if fp.stops != 1 || len(fp.starts) != 1 {
+		t.Errorf("a current proxy was restarted (stops %d, starts %d)", fp.stops, len(fp.starts))
 	}
 }
 

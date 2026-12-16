@@ -96,6 +96,24 @@ running sandbox, or `lan: true` on the rule in a profile (see
 `--allow=llm.corp.example:443` isn't enough: deny-LAN refuses a hostname
 that resolves to a LAN address unless its rule is marked that way.
 
+## `curl` in a Lima sandbox fails with "CONNECT tunnel failed, response 403"
+
+agentctl's egress proxy refused the connection. curl doesn't print the
+proxy's reason; the proxy's log on the Mac has it, one line per
+connection:
+
+```bash
+tail ~/.config/agentctl/lima/<sandbox>/egress-proxy.log
+```
+
+`not in the allowlist` means no rule covers that host and port; `… is a
+LAN or link-local address, refused because deny-LAN is on` means the name
+resolves into your network (see the previous entry). A line saying the
+policy couldn't be parsed and all egress is denied means the proxy is older
+than the policy: an agentctl from before LAN-by-name rules started it.
+Current agentctl restarts such a proxy when it changes the policy; to do it
+by hand, `agentctl stop <sandbox>` and `agentctl start <sandbox>`.
+
 ## Nothing in the sandbox can reach the network / `curl` fails during an agent install
 
 Run the diagnostic first — it walks every layer below and prints which one is
