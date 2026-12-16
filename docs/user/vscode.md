@@ -12,7 +12,7 @@ can't do either.
 - **Sandboxes view.** Every sandbox `agentctl list` shows, with its status,
   [mode](cli-reference.md#agentctl-list-alias-ls-agentctl-status-name)
   (`review`, `live`, `isolated`) and network confinement result. Start,
-  stop, delete, open a shell.
+  stop, delete, open a shell, change its network access.
 - **Open This Folder in a Sandbox.** Asks for a name, a mode, an agent, an
   image, a profile and network access, then shows what the sandbox will get (`create --plan`) before
   creating it: every host it may reach, grouped by what added it (the
@@ -30,9 +30,13 @@ can't do either.
 
 ### Network access
 
-Everything a sandbox may reach is decided when it's created; agentctl
-can't widen an existing sandbox's allowlist (create a new one). The
-wizard's *Network access* step offers:
+A sandbox's allowlist is set when it's created, and can be changed later
+with *Edit Network Access…* on the sandbox (right-click in the Sandboxes
+view): checked entries stay or are added, unchecked ones are revoked, and
+a dialog shows the change before it's applied. It applies to the running
+sandbox from its next connection (`agentctl network`, see the
+[CLI reference](cli-reference.md#network)). The wizard's *Network access*
+step offers:
 
 - **Presets:** `apt`, `pypi`, `npm`, `github` and the other built-in groups
   (`agentctl profile presets`). The chosen agent's own hosts are added

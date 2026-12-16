@@ -2,7 +2,7 @@
   "name": "agentctl",
   "displayName": "agentctl: sandboxed coding agents",
   "description": "Run coding agents in agentctl VM sandboxes and review what they commit, from VS Code.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "apomonosi",
   "license": "MIT",
   "repository": {
@@ -197,6 +197,12 @@
         "category": "agentctl"
       },
       {
+        "command": "agentctl.editNetwork",
+        "title": "Edit Network Access…",
+        "category": "agentctl",
+        "icon": "$(globe)"
+      },
+      {
         "command": "agentctl.newTask",
         "title": "New Task…",
         "category": "agentctl",
@@ -279,6 +285,11 @@
         },
         {
           "command": "agentctl.status",
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox/",
+          "group": "1_info"
+        },
+        {
+          "command": "agentctl.editNetwork",
           "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox/",
           "group": "1_info"
         },
@@ -384,6 +395,10 @@
         },
         {
           "command": "agentctl.discard",
+          "when": "false"
+        },
+        {
+          "command": "agentctl.editNetwork",
           "when": "false"
         }
       ]

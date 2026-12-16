@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { displaySafe, formatPlan, orderFiles, suggestName, taskSummary, userScopeValue } from "../present";
+import { displaySafe, formatNetworkChange, formatPlan, orderFiles, suggestName, taskSummary, userScopeValue } from "../present";
 import { Task, parseCreatePlan } from "../types";
 
 test("displaySafe hides controls and bidi overrides", () => {
@@ -80,4 +80,12 @@ test("userScopeValue ignores workspace settings", () => {
   assert.equal(userScopeValue(inspected, "x"), "agentctl");
   assert.equal(userScopeValue({ ...inspected, globalValue: "/opt/agentctl" }, "x"), "/opt/agentctl");
   assert.equal(userScopeValue(undefined, "x"), "x");
+});
+
+test("formatNetworkChange", () => {
+  const text = formatNetworkChange({ add: ["10.1.2.3:8000"], addPresets: ["apt"], revoke: ["pypi.org:443"], openLAN: true, closeLAN: false });
+  assert.match(text, /Allow: 10\.1\.2\.3:8000/);
+  assert.match(text, /Allow preset: apt/);
+  assert.match(text, /Revoke: pypi\.org:443/);
+  assert.match(text, /WHOLE local network/);
 });

@@ -332,3 +332,53 @@ export function parseProfileNames(v: unknown): string[] {
   }
   return v.map((x, i) => strItem(x, `profiles[${i}]`));
 }
+
+export interface NetworkRule {
+  domain: string;
+  ports: number[];
+}
+
+export interface NetworkPolicyDoc {
+  schemaVersion: number;
+  name: string;
+  denyLAN: boolean;
+  allow: NetworkRule[];
+  ports: { host: number; guest: number; protocol: string }[];
+  added: NetworkRule[];
+  removed: NetworkRule[];
+  applied: boolean;
+}
+
+function parseRule(v: unknown, what: string): NetworkRule {
+  const o = obj(v, what);
+  return {
+    domain: str(o, "domain", what),
+    ports: arr(o, "ports", what, (p, pw) => {
+      if (typeof p !== "number") {
+        throw new SchemaError(`${pw} isn't a number`);
+      }
+      return p;
+    }),
+  };
+}
+
+export function parseNetworkDoc(v: unknown): NetworkPolicyDoc {
+  const o = obj(v, "network");
+  const schemaVersion = num(o, "schemaVersion", "network");
+  if (schemaVersion !== 1) {
+    throw new SchemaError(`network schemaVersion ${schemaVersion}`);
+  }
+  return {
+    schemaVersion,
+    name: str(o, "name", "network"),
+    denyLAN: bool(o, "denyLAN", "network"),
+    allow: arr(o, "allow", "network", parseRule),
+    ports: arr(o, "ports", "network", (p, w) => {
+      const po = obj(p, w);
+      return { host: num(po, "host", w), guest: num(po, "guest", w), protocol: str(po, "protocol", w) };
+    }),
+    added: arr(o, "added", "network", parseRule),
+    removed: arr(o, "removed", "network", parseRule),
+    applied: bool(o, "applied", "network"),
+  };
+}

@@ -9,12 +9,15 @@ import {
   ChangesListing,
   CreatePlan,
   Instance,
+  NetworkPolicyDoc,
+  NetworkRule,
   Preset,
   VersionInfo,
   parseChangesListing,
   parseCreatePlan,
   parseInstance,
   parseInstances,
+  parseNetworkDoc,
   parsePresets,
   parseProfileNames,
   parseVersion,
@@ -226,6 +229,18 @@ export class Agentctl {
     return this.json(["profile", "list"], parseProfileNames);
   }
 
+  networkShow(name: string): Promise<NetworkPolicyDoc> {
+    return this.json(["network", "show", "--", name], parseNetworkDoc);
+  }
+
+  networkAllow(name: string, entries: string[], presets: string[], lan: boolean): Promise<NetworkPolicyDoc> {
+    return this.json(["network", "allow", ...networkFlags(presets, lan), "--", name, ...entries], parseNetworkDoc);
+  }
+
+  networkRevoke(name: string, entries: string[], presets: string[], lan: boolean): Promise<NetworkPolicyDoc> {
+    return this.json(["network", "revoke", ...networkFlags(presets, lan), "--", name, ...entries], parseNetworkDoc);
+  }
+
   changes(name: string): Promise<ChangesListing> {
     return this.json(["changes", "list", "--", name], parseChangesListing);
   }
@@ -307,4 +322,20 @@ export function allowEntryProblem(entry: string): string | undefined {
     return "control characters aren't allowed";
   }
   return undefined;
+}
+
+function networkFlags(presets: string[], lan: boolean): string[] {
+  return [...presets.map((p) => `--allow-preset=${p}`), ...(lan ? ["--lan"] : [])];
+}
+
+/**
+ * An allowlist rule written back as an entry agentctl parses to the same
+ * rule: host:ports, with an IPv6 address in brackets.
+ */
+export function ruleEntry(r: NetworkRule): string {
+  if (r.ports.length === 0) {
+    return r.domain;
+  }
+  const host = r.domain.includes(":") && !r.domain.startsWith("[") ? `[${r.domain}]` : r.domain;
+  return `${host}:${r.ports.join(",")}`;
 }

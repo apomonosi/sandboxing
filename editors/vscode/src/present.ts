@@ -184,3 +184,33 @@ export function userScopeValue<T>(inspected: { defaultValue?: T; globalValue?: T
   }
   return inspected.defaultValue !== undefined ? inspected.defaultValue : fallback;
 }
+
+export interface NetworkChange {
+  add: string[];
+  addPresets: string[];
+  revoke: string[];
+  openLAN: boolean;
+  closeLAN: boolean;
+}
+
+/** A network change, as text for the confirmation dialog. */
+export function formatNetworkChange(ch: NetworkChange): string {
+  const out: string[] = [];
+  if (ch.add.length > 0) {
+    out.push(`Allow: ${ch.add.map((e) => displaySafe(e)).join(", ")}`);
+  }
+  for (const p of ch.addPresets) {
+    out.push(`Allow preset: ${displaySafe(p)}`);
+  }
+  if (ch.revoke.length > 0) {
+    out.push(`Revoke: ${ch.revoke.map((e) => displaySafe(e)).join(", ")}`);
+  }
+  if (ch.openLAN) {
+    out.push("Open the WHOLE local network: every private address, every port.");
+  }
+  if (ch.closeLAN) {
+    out.push("Block the local network again.");
+  }
+  out.push("", "The sandbox keeps running; the change applies from its next connection.");
+  return out.join("\n");
+}

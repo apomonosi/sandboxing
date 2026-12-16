@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
-import { Agentctl, AgentctlError, SUPPORTED_JSON_SCHEMA, allowEntryProblem, splitAllowEntries } from "../agentctl";
+import { Agentctl, AgentctlError, SUPPORTED_JSON_SCHEMA, allowEntryProblem, ruleEntry, splitAllowEntries } from "../agentctl";
 
 // A stand-in agentctl: logs its argv, prints $STUB_STDOUT's file, exits
 // with $STUB_EXIT.
@@ -164,4 +164,24 @@ test("allow entries as typed", () => {
   ]);
   assert.match(allowEntryProblem("--allow-lan") ?? "", /can't start with/);
   assert.equal(allowEntryProblem("10.0.0.5:8000"), undefined);
+});
+
+test("network argv: entries after --", { skip }, async () => {
+  stdout(fs.readFileSync(path.join(__dirname, "..", "..", "src", "test", "fixtures", "network-change.json"), "utf8"));
+  const c = new Agentctl({ bin });
+  await c.networkAllow("demo", ["10.1.2.3:8000", "--lan"], ["apt"], false);
+  await c.networkRevoke("demo", ["pypi.org:443"], [], true);
+  await c.networkShow("demo");
+  assert.deepEqual(calls(), [
+    ["--output=json", "network", "allow", "--allow-preset=apt", "--", "demo", "10.1.2.3:8000", "--lan"],
+    ["--output=json", "network", "revoke", "--lan", "--", "demo", "pypi.org:443"],
+    ["--output=json", "network", "show", "--", "demo"],
+  ]);
+});
+
+test("ruleEntry writes rules back as entries", () => {
+  assert.equal(ruleEntry({ domain: "pypi.org", ports: [443] }), "pypi.org:443");
+  assert.equal(ruleEntry({ domain: "example.com", ports: [80, 443] }), "example.com:80,443");
+  assert.equal(ruleEntry({ domain: "example.com", ports: [] }), "example.com");
+  assert.equal(ruleEntry({ domain: "fd00::1", ports: [8000] }), "[fd00::1]:8000");
 });

@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
-import { Agentctl, AgentctlError, CreateRequest, ShowFrom, allowEntryProblem, splitAllowEntries, validName } from "./agentctl";
-import { displaySafe, formatPlan, protectedFiles, suggestName } from "./present";
+import { Agentctl, AgentctlError, CreateRequest, ShowFrom, allowEntryProblem, ruleEntry, splitAllowEntries, validName } from "./agentctl";
+import { displaySafe, formatNetworkChange, formatPlan, protectedFiles, suggestName } from "./present";
 import { readSettings } from "./settings";
 import { ChangesTree, Node, SandboxTree } from "./trees";
 import { ChangesListing, CreatePlan, Task } from "./types";
@@ -133,6 +133,7 @@ export function activate(context: vscode.ExtensionContext): void {
     t.show();
   });
 
+  register("agentctl.editNetwork", (n: Node) => editNetwork(client(), sandboxOf(n)));
   register("agentctl.create", () => createWizard(client, refresh, context.workspaceState));
 
   register("agentctl.newTask", async (n: Node) => {
@@ -547,6 +548,100 @@ async function createWizard(client: () => Agentctl, refresh: () => Promise<void>
       ? `Sandbox ${name} is ready. Start a task from the Sandbox Changes view.`
       : `Sandbox ${name} is ready. Open a shell from the Sandboxes view.`,
   );
+}
+
+type EditItem = vscode.QuickPickItem & { kind_?: "current" | "entry" | "preset" | "add" | "lan"; value?: string };
+
+/**
+ * Changes an existing sandbox's allowlist: what's checked stays or is
+ * added, what's unchecked is revoked. Shows the change and asks before
+ * applying it.
+ */
+async function editNetwork(c: Agentctl, name: string): Promise<void> {
+  const cur = await c.networkShow(name);
+  let presets: { name: string; description: string }[] = [];
+  try {
+    presets = await c.presets();
+  } catch {
+    // Entries still work.
+  }
+  const s = readSettings();
+  const current = cur.allow.map(ruleEntry);
+  const suggested = s.allow.filter((e) => !current.includes(e));
+  const items: EditItem[] = [
+    { label: "Allowed now (uncheck to revoke)", kind: vscode.QuickPickItemKind.Separator },
+    ...current.map((e) => ({ label: displaySafe(e), picked: true, kind_: "current" as const, value: e })),
+    { label: "Add", kind: vscode.QuickPickItemKind.Separator },
+    ...suggested.map((e) => ({ label: e, description: "from agentctl.allow", kind_: "entry" as const, value: e })),
+    ...presets.map((p) => ({
+      label: `preset: ${p.name}`,
+      description: displaySafe(p.description, 120),
+      kind_: "preset" as const,
+      value: p.name,
+    })),
+    { label: "$(add) Add hosts…", description: "host, host:port, 10.1.2.3:8000, https://url", kind_: "add" as const },
+    { label: "Local network", kind: vscode.QuickPickItemKind.Separator },
+    {
+      label: "$(warning) Whole local network",
+      description: cur.denyLAN ? "blocked now" : "REACHABLE now",
+      detail: "Every private address, every port. To reach one machine, add it as IP:port instead.",
+      picked: !cur.denyLAN,
+      kind_: "lan" as const,
+    },
+  ];
+  const picked = await vscode.window.showQuickPick(items, {
+    canPickMany: true,
+    title: `Network access: ${displaySafe(name)}`,
+    placeHolder: "Changes apply to the running sandbox from its next connection",
+    ignoreFocusOut: true,
+  });
+  if (!picked) {
+    return;
+  }
+  const keep = new Set(picked.filter((i) => i.kind_ === "current").map((i) => i.value!));
+  const revoke = current.filter((e) => !keep.has(e));
+  let add = picked.filter((i) => i.kind_ === "entry").map((i) => i.value!);
+  const addPresets = picked.filter((i) => i.kind_ === "preset").map((i) => i.value!);
+  const lanWanted = picked.some((i) => i.kind_ === "lan");
+  if (picked.some((i) => i.kind_ === "add")) {
+    const typed = await vscode.window.showInputBox({
+      title: "Add hosts",
+      prompt: "Separate entries with spaces. A machine on your local network: its IP address with ports keeps the rest of the LAN blocked.",
+      placeHolder: "inference.corp.example.com:443 10.1.2.3:8000",
+      ignoreFocusOut: true,
+      validateInput: (v) => splitAllowEntries(v).map(allowEntryProblem).find((p) => p !== undefined),
+    });
+    if (typed === undefined) {
+      return;
+    }
+    add = [...new Set([...add, ...splitAllowEntries(typed)])].filter((e) => !current.includes(e));
+  }
+  const openLAN = lanWanted && cur.denyLAN;
+  const closeLAN = !lanWanted && !cur.denyLAN;
+  if (add.length === 0 && addPresets.length === 0 && revoke.length === 0 && !openLAN && !closeLAN) {
+    return;
+  }
+  const ok = await vscode.window.showWarningMessage(
+    `Change ${displaySafe(name)}'s network access?`,
+    { modal: true, detail: formatNetworkChange({ add, addPresets, revoke, openLAN, closeLAN }) },
+    "Apply",
+  );
+  if (ok !== "Apply") {
+    return;
+  }
+  await withProgress(`Changing ${name}'s network access`, async () => {
+    // Narrowing first: if widening then fails, the sandbox is left with
+    // less access, not more.
+    if (revoke.length > 0 || closeLAN) {
+      const d = await c.networkRevoke(name, revoke, [], closeLAN);
+      output.appendLine(`${name}: revoked ${d.removed.map(ruleEntry).join(" ")}${closeLAN ? " (local network blocked)" : ""}`);
+    }
+    if (add.length > 0 || addPresets.length > 0 || openLAN) {
+      const d = await c.networkAllow(name, add, addPresets, openLAN);
+      output.appendLine(`${name}: allowed ${d.added.map(ruleEntry).join(" ")}${openLAN ? " (local network opened)" : ""}`);
+    }
+  });
+  void vscode.window.showInformationMessage(`${displaySafe(name)}'s network access was changed.`);
 }
 
 interface NetworkChoice {

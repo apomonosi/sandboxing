@@ -8,6 +8,7 @@ import {
   parseCreatePlan,
   parseInstance,
   parseInstances,
+  parseNetworkDoc,
   parsePresets,
   parseProfileNames,
   parseVersion,
@@ -29,6 +30,8 @@ const parsers: Record<string, (v: unknown) => unknown> = {
   "changes-empty.json": parseChangesListing,
   "presets.json": parsePresets,
   "profiles.json": parseProfileNames,
+  "network.json": parseNetworkDoc,
+  "network-change.json": parseNetworkDoc,
 };
 
 // The documents agentctl itself printed: the checked-in copies, and in
@@ -95,4 +98,13 @@ test("rejects documents of the wrong shape", () => {
 test("presets fixture has apt and pypi", () => {
   const names = parsePresets(load(FIXTURES, "presets.json")).map((p) => p.name);
   assert.ok(names.includes("apt") && names.includes("pypi"), names.join(","));
+});
+
+test("network fixtures", () => {
+  const show = parseNetworkDoc(load(FIXTURES, "network.json"));
+  assert.ok(show.denyLAN);
+  assert.ok(show.allow.some((r) => r.domain === "10.1.2.3" && r.ports[0] === 8000));
+  const change = parseNetworkDoc(load(FIXTURES, "network-change.json"));
+  assert.deepEqual(change.removed, [{ domain: "pypi.org", ports: [443] }]);
+  assert.equal(change.applied, true);
 });
