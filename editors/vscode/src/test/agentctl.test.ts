@@ -182,6 +182,10 @@ test("agent terminal argv", () => {
     "--workdir=/home/u/proj.agentctl/default",
     "demo",
     "--",
+    "sh",
+    "-lc",
+    'exec "$@"',
+    "sh",
     "claude",
     "--continue",
   ]);

@@ -343,6 +343,13 @@ export class Agentctl {
    * The argv of an agent terminal: the agent's command, run with a
    * terminal in the task's worktree. exec takes its own flags before the
    * sandbox name, and everything after "--" is the guest command.
+   *
+   * The command runs under a login shell, so it finds what an
+   * `agentctl shell` finds: agent installers add their directory to PATH
+   * in ~/.profile (pi's ~/.pi/agent/bin, a user-local Node), and Incus's
+   * exec reads none of it. The command reaches the shell as positional
+   * arguments and runs with exec "$@", so nothing is parsed as shell
+   * source.
    */
   agentTerminalArgs(name: string, worktree: string, command: readonly string[]): string[] {
     if (!worktree.startsWith("/")) {
@@ -351,13 +358,16 @@ export class Agentctl {
     if (command.length === 0) {
       throw new Error("no agent command configured");
     }
-    return this.argv(["exec", "--tty", `--workdir=${worktree}`, name, "--", ...command]);
+    return this.argv(["exec", "--tty", `--workdir=${worktree}`, name, "--", ...loginShell, ...command]);
   }
 
   shellArgs(name: string): string[] {
     return this.argv(["shell", "--", name]);
   }
 }
+
+/** Runs "$@" from a login shell; "sh" is $0. */
+const loginShell = ["sh", "-lc", 'exec "$@"', "sh"] as const;
 
 /** The first few lines of agentctl's stderr, for an error message. */
 export function firstLines(s: string, n = 6): string {
