@@ -14,8 +14,7 @@ import {
   parseProfileNames,
   parseModelsSync,
   parseSecretListing,
-  parseVersion,
-} from "../types";
+  parseVersion, parseGuestListing, parseGuestSearch, parseGuestStat } from "../types";
 
 const FIXTURES = path.join(__dirname, "..", "..", "src", "test", "fixtures");
 
@@ -41,6 +40,9 @@ const parsers: Record<string, (v: unknown) => unknown> = {
   "status-secrets.json": (v) => parseInstance(v),
   "plan-onprem.json": parseCreatePlan,
   "models-sync.json": parseModelsSync,
+  "files-ls.json": parseGuestListing,
+  "files-stat.json": parseGuestStat,
+  "files-grep.json": parseGuestSearch,
   "status-onprem.json": (v) => parseInstance(v),
 };
 

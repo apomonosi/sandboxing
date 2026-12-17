@@ -561,3 +561,128 @@ export function parseNetworkDoc(v: unknown): NetworkPolicyDoc {
     applied: bool(o, "applied", "network"),
   };
 }
+
+/** What a path in a sandbox is: links are told apart by what they point at. */
+export type GuestFileType = "file" | "dir" | "link-file" | "link-dir" | "other";
+
+export interface GuestEntry {
+  name: string;
+  type: GuestFileType;
+  size: number;
+  /** Seconds since the epoch. */
+  mtime: number;
+}
+
+export interface GuestListing {
+  sandbox: string;
+  /** The folder listed, absolute (a ~ asked for comes back resolved). */
+  path: string;
+  entries: GuestEntry[];
+}
+
+export interface GuestStat {
+  sandbox: string;
+  path: string;
+  exists: boolean;
+  type?: GuestFileType;
+  size: number;
+  mtime: number;
+}
+
+export interface GuestMatch {
+  /** Relative to the folder searched. */
+  path: string;
+  line: number;
+  text: string;
+}
+
+export interface GuestSearch {
+  sandbox: string;
+  path: string;
+  pattern: string;
+  matches: GuestMatch[];
+  truncated: boolean;
+}
+
+const GUEST_TYPES: readonly string[] = ["file", "dir", "link-file", "link-dir", "other"];
+
+function guestType(o: Obj, k: string, what: string): GuestFileType {
+  const t = str(o, k, what);
+  if (!GUEST_TYPES.includes(t)) {
+    throw new SchemaError(`${what}.${k} is ${JSON.stringify(t)}`);
+  }
+  return t as GuestFileType;
+}
+
+function absGuestPath(o: Obj, k: string, what: string): string {
+  const p = str(o, k, what);
+  if (!p.startsWith("/") || p.includes("\0")) {
+    throw new SchemaError(`${what}.${k} isn't an absolute path`);
+  }
+  return p;
+}
+
+function filesHeader(v: unknown, what: string): Obj {
+  const o = obj(v, what);
+  const schemaVersion = num(o, "schemaVersion", what);
+  if (schemaVersion !== 1) {
+    throw new SchemaError(`${what} schemaVersion ${schemaVersion}`);
+  }
+  return o;
+}
+
+/** One name in a folder: never empty, ".", ".." or holding a "/". */
+function entryName(o: Obj, what: string): string {
+  const n = str(o, "name", what);
+  if (n === "" || n === "." || n === ".." || n.includes("/") || n.includes("\0")) {
+    throw new SchemaError(`${what}.name isn't a file name`);
+  }
+  return n;
+}
+
+export function parseGuestListing(v: unknown): GuestListing {
+  const o = filesHeader(v, "files ls");
+  return {
+    sandbox: str(o, "sandbox", "files ls"),
+    path: absGuestPath(o, "path", "files ls"),
+    entries: arr(o, "entries", "files ls", (e, w) => {
+      const eo = obj(e, w);
+      return { name: entryName(eo, w), type: guestType(eo, "type", w), size: num(eo, "size", w), mtime: num(eo, "mtime", w) };
+    }),
+  };
+}
+
+export function parseGuestStat(v: unknown): GuestStat {
+  const o = filesHeader(v, "files stat");
+  const exists = bool(o, "exists", "files stat");
+  return {
+    sandbox: str(o, "sandbox", "files stat"),
+    path: absGuestPath(o, "path", "files stat"),
+    exists,
+    type: exists ? guestType(o, "type", "files stat") : undefined,
+    size: num(o, "size", "files stat"),
+    mtime: num(o, "mtime", "files stat"),
+  };
+}
+
+export function parseGuestSearch(v: unknown): GuestSearch {
+  const o = filesHeader(v, "files grep");
+  return {
+    sandbox: str(o, "sandbox", "files grep"),
+    path: absGuestPath(o, "path", "files grep"),
+    pattern: str(o, "pattern", "files grep"),
+    truncated: bool(o, "truncated", "files grep"),
+    matches: arr(o, "matches", "files grep", (m, w) => {
+      const mo = obj(m, w);
+      const p = str(mo, "path", w);
+      if (p === "" || p.startsWith("/") || p.split("/").includes("..") || p.includes("\0")) {
+        throw new SchemaError(`${w}.path isn't a path inside the folder`);
+      }
+      const line = num(mo, "line", w);
+      if (!Number.isInteger(line) || line < 1) {
+        throw new SchemaError(`${w}.line isn't a line number`);
+      }
+      return { path: p, line, text: str(mo, "text", w) };
+    }),
+  };
+}

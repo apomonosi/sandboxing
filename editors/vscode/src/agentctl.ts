@@ -27,6 +27,12 @@ import {
   parsePresets,
   parseProfileNames,
   parseVersion,
+  GuestListing,
+  GuestSearch,
+  GuestStat,
+  parseGuestListing,
+  parseGuestSearch,
+  parseGuestStat,
 } from "./types";
 
 /** The agentctl --output json schema this extension reads. */
@@ -126,7 +132,7 @@ export class Agentctl {
    * Runs agentctl with args. input, when given, is its stdin: how a
    * secret reaches agentctl, never through argv.
    */
-  run(args: readonly string[], input?: string): Promise<RunResult> {
+  run(args: readonly string[], input?: string | Uint8Array): Promise<RunResult> {
     const argv = this.argv(args);
     return new Promise((resolve, reject) => {
       const child = execFile(
@@ -155,6 +161,27 @@ export class Agentctl {
       if (input !== undefined) {
         child.stdin?.end(input);
       }
+    });
+  }
+
+  /** Runs agentctl and returns its stdout as bytes: for file content. */
+  runBytes(args: readonly string[]): Promise<Buffer> {
+    const argv = this.argv(args);
+    return new Promise((resolve, reject) => {
+      execFile(
+        this.opts.bin,
+        argv,
+        { shell: false, windowsHide: true, maxBuffer: MAX_BUFFER, timeout: this.opts.timeoutMs ?? 10 * 60 * 1000, encoding: "buffer" },
+        (err, stdout, stderr) => {
+          if (err) {
+            const code = typeof err.code === "number" ? err.code : null;
+            const text = stderr.toString("utf8");
+            reject(new AgentctlError(firstLines(text) || err.message, argv, code, text));
+            return;
+          }
+          resolve(stdout);
+        },
+      );
     });
   }
 
@@ -312,6 +339,29 @@ export class Agentctl {
     const flag = from === "base" ? ["--base"] : from === "worktree" ? ["--uncommitted"] : [];
     const { stdout } = await this.run(["changes", "show", ...flag, "--", name, task, path]);
     return stdout;
+  }
+
+  /** Lists a folder in a running sandbox; "~" is the sandbox user's home. */
+  filesLs(name: string, dir: string): Promise<GuestListing> {
+    return this.json(["files", "ls", "--", name, dir], parseGuestListing);
+  }
+
+  filesStat(name: string, path: string): Promise<GuestStat> {
+    return this.json(["files", "stat", "--", name, path], parseGuestStat);
+  }
+
+  filesCat(name: string, path: string): Promise<Buffer> {
+    return this.runBytes(["files", "cat", "--", name, path]);
+  }
+
+  /** Writes content to a file in the sandbox; with onlyNew, never over one. */
+  async filesWrite(name: string, path: string, content: Uint8Array, onlyNew: boolean): Promise<void> {
+    await this.run(["files", "write", ...(onlyNew ? ["--new"] : []), "--", name, path], content);
+  }
+
+  filesGrep(name: string, dir: string, text: string, opts: { regex?: boolean; ignoreCase?: boolean } = {}): Promise<GuestSearch> {
+    const flags = [...(opts.regex ? ["--regex"] : []), ...(opts.ignoreCase ? ["--ignore-case"] : [])];
+    return this.json(["files", "grep", ...flags, "--", name, dir, text], parseGuestSearch);
   }
 
   taskNew(name: string, task: string): Promise<RunResult> {

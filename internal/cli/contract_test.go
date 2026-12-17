@@ -280,3 +280,16 @@ func TestExtensionArgvShapes(t *testing.T) {
 		t.Fatalf("delete: %v\n%s", err, out)
 	}
 }
+
+// TestJSONContract_Files writes files-ls.json, files-stat.json and
+// files-grep.json: what the extension's Sandbox Files view reads.
+func TestJSONContract_Files(t *testing.T) {
+	dir := os.Getenv("AGENTCTL_JSON_CONTRACT_DIR")
+	if dir == "" {
+		dir = t.TempDir()
+	}
+	p, files := filesGuest(t)
+	writeDoc(t, p, dir, "files-ls.json", "--output", "json", "files", "ls", "--", "demo", files)
+	writeDoc(t, p, dir, "files-stat.json", "--output", "json", "files", "stat", "--", "demo", filepath.Join(files, "main.go"))
+	writeDoc(t, p, dir, "files-grep.json", "--output", "json", "files", "grep", "-i", "--", "demo", files, "needle")
+}

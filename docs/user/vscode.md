@@ -164,6 +164,34 @@ profile names a model endpoint, the models are fetched as soon as its key
 is set; *Refresh Models* (right-click a running sandbox, or its sparkle
 icon) fetches them again after the endpoint changes.
 
+### Sandbox Files
+
+The **Sandbox Files** view shows the files inside each running sandbox as
+an expandable tree, the way the Explorer shows yours:
+
+- each review task's worktree (what the agent is working on),
+- the folders the sandbox has from this machine, such as `/workspace`,
+- the sandbox user's home folder.
+
+Click a file to open it in an ordinary editor tab. Saving writes it in
+the sandbox, as the sandbox user: in review mode your edits come out like
+the agent's, by committing in the worktree and fetching. Open editors
+reload when the agent changes the file (VS Code checks the visible ones
+every few seconds); if you have unsaved edits, VS Code asks before saving
+over the sandbox's version. Create, rename and delete files from the
+sandbox's terminal: the view doesn't do those.
+
+**Search in Sandbox…** (the magnifier on a folder, or in the view's title
+bar) searches the files under a folder and lists the matches; pick one to
+open the file at that line. It is case-insensitive unless the text has a
+capital letter; start it with `re:` for a regular expression. In a git
+worktree it skips ignored files.
+
+The sandbox's files are not a workspace folder, on purpose: VS Code would
+then apply their `.vscode/settings.json` and `tasks.json`, which the agent
+can write. That is also why the Explorer, the Search view and `Ctrl+P`
+don't include them: those work on workspace folders only.
+
 Review mode is the default and the one to use: see [Review Mode](review-mode.md)
 for how it works underneath.
 
@@ -224,6 +252,10 @@ sandbox can do.
   agentctl's [escape-sequence filter](../admin/security-model.md#terminal-output):
   the sandbox can't read or write your clipboard through VS Code's
   terminal. Treat links it prints like links in an email.
+- **Sandbox files are read through agentctl, as the sandbox user.** The
+  Sandbox Files view runs `agentctl files`, which reaches what the agent
+  reaches and nothing on your machine; the files are never a workspace
+  folder, so their editor settings and tasks don't apply.
 - **Sandbox text is shown as text.** Task names, commit subjects and file
   paths have control and bidirectional-override characters replaced before
   they're shown.

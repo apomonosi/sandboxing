@@ -25,6 +25,8 @@ import {
   suggestName,
   taskStage,
 } from "./present";
+import { SANDBOX_SCHEME } from "./guestfs";
+import { EditorRefresher, SandboxFS, SandboxFilesTree, searchSandbox } from "./sandboxfiles";
 import { readSettings } from "./settings";
 import { ChangeDecorations, ChangesTree, Node, SandboxTree } from "./trees";
 import { ChangesListing, CreatePlan, FileChange, Instance, PlanMount, SecretDecl, Task } from "./types";
@@ -42,6 +44,9 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const sandboxes = new SandboxTree(client);
   const changes = new ChangesTree(client, () => sandboxes.instances);
+  const sandboxFs = new SandboxFS(client);
+  const files = new SandboxFilesTree(client, () => sandboxes.instances, () => changes.listings());
+  const filesView = vscode.window.createTreeView("agentctl.files", { treeDataProvider: files });
   const changesView = vscode.window.createTreeView("agentctl.changes", { treeDataProvider: changes, canSelectMany: true });
   const sandboxesView = vscode.window.createTreeView("agentctl.sandboxes", { treeDataProvider: sandboxes });
   const status = vscode.window.createStatusBarItem("agentctl.status", vscode.StatusBarAlignment.Left, 50);
@@ -53,6 +58,9 @@ export function activate(context: vscode.ExtensionContext): void {
     changesView,
     status,
     vscode.window.registerFileDecorationProvider(new ChangeDecorations()),
+    filesView,
+    vscode.workspace.registerFileSystemProvider(SANDBOX_SCHEME, sandboxFs, { isCaseSensitive: true }),
+    new EditorRefresher(sandboxFs, client),
   );
 
   // What's waiting for you across every review sandbox: in the status bar
@@ -83,7 +91,12 @@ export function activate(context: vscode.ExtensionContext): void {
     const waiting = t.toFetch + t.toMerge;
     changesView.badge = waiting > 0 ? { value: waiting, tooltip: `${t.toFetch} task(s) to fetch, ${t.toMerge} to merge` } : undefined;
   };
-  context.subscriptions.push(changes.onDidChangeTreeData(updateStatus), sandboxes.onDidChangeTreeData(updateStatus));
+  context.subscriptions.push(
+    changes.onDidChangeTreeData(updateStatus),
+    sandboxes.onDidChangeTreeData(updateStatus),
+    changes.onDidChangeTreeData(() => files.update()),
+    sandboxes.onDidChangeTreeData(() => files.update()),
+  );
 
   let versionChecked = false;
   const refresh = async (): Promise<void> => {
@@ -438,6 +451,31 @@ export function activate(context: vscode.ExtensionContext): void {
     if (listing && created) {
       await terminals.open(client(), listing, created);
     }
+  });
+
+  register("agentctl.files.refresh", () => files.refresh());
+
+  register("agentctl.searchSandbox", async (n?: Parameters<SandboxFilesTree["folderOf"]>[0]) => {
+    let folder = files.folderOf(n);
+    if (!folder) {
+      const all = files.folders();
+      if (all.length === 0) {
+        void vscode.window.showInformationMessage("No sandbox is running: start one to search its files.");
+        return;
+      }
+      const picked =
+        all.length === 1
+          ? { folder: all[0] }
+          : await vscode.window.showQuickPick(
+              all.map((f) => ({ label: displaySafe(f.label), description: displaySafe(f.path), folder: f })),
+              { title: "Search which folder in the sandbox?" },
+            );
+      if (!picked) {
+        return;
+      }
+      folder = picked.folder;
+    }
+    await searchSandbox(client(), folder);
   });
 
   register("agentctl.openAgent", async (n?: Node) => {

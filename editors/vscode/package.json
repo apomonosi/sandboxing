@@ -2,7 +2,7 @@
   "name": "agentctl",
   "displayName": "agentctl: sandboxed coding agents",
   "description": "Run coding agents in agentctl VM sandboxes and review what they commit, from VS Code.",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "publisher": "apomonosi",
   "license": "MIT",
   "repository": {
@@ -17,7 +17,9 @@
     "Other"
   ],
   "main": "./out/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onFileSystem:agentctl-sandbox"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
@@ -129,6 +131,10 @@
         {
           "id": "agentctl.changes",
           "name": "Sandbox Changes"
+        },
+        {
+          "id": "agentctl.files",
+          "name": "Sandbox Files"
         }
       ]
     },
@@ -146,6 +152,10 @@
       {
         "view": "agentctl.changes",
         "contents": "No review sandboxes running. In review mode the agent commits to its own clone of your project; its tasks, commits and changed files show up here, ready to fetch and merge.\n[How Review Mode Works](command:agentctl.walkthrough)"
+      },
+      {
+        "view": "agentctl.files",
+        "contents": "No sandbox is running. Start one to browse its files: each task's worktree, the folders it has from this machine, and its home folder. Files open in ordinary editor tabs, and saving writes them in the sandbox."
       }
     ],
     "commands": [
@@ -299,6 +309,18 @@
         "title": "Open Folder in New Window",
         "category": "agentctl",
         "icon": "$(empty-window)"
+      },
+      {
+        "command": "agentctl.files.refresh",
+        "title": "Refresh Sandbox Files",
+        "category": "agentctl",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "agentctl.searchSandbox",
+        "title": "Search in Sandbox…",
+        "category": "agentctl",
+        "icon": "$(search)"
       }
     ],
     "menus": {
@@ -322,6 +344,16 @@
           "command": "agentctl.walkthrough",
           "when": "view == agentctl.sandboxes || view == agentctl.changes",
           "group": "9_help@1"
+        },
+        {
+          "command": "agentctl.searchSandbox",
+          "when": "view == agentctl.files",
+          "group": "navigation@1"
+        },
+        {
+          "command": "agentctl.files.refresh",
+          "when": "view == agentctl.files",
+          "group": "navigation@9"
         }
       ],
       "view/item/context": [
@@ -519,6 +551,16 @@
           "command": "agentctl.discard",
           "when": "viewItem == review.file.uncommitted",
           "group": "9_danger@1"
+        },
+        {
+          "command": "agentctl.searchSandbox",
+          "when": "view == agentctl.files && viewItem == sandboxFiles.folder",
+          "group": "inline@1"
+        },
+        {
+          "command": "agentctl.searchSandbox",
+          "when": "view == agentctl.files && viewItem == sandboxFiles.folder",
+          "group": "1_search@1"
         }
       ],
       "commandPalette": [
@@ -537,6 +579,10 @@
         {
           "command": "agentctl.create",
           "when": "isWorkspaceTrusted && workspaceFolderCount > 0"
+        },
+        {
+          "command": "agentctl.files.refresh",
+          "when": "false"
         }
       ]
     },

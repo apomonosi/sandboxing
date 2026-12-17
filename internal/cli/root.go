@@ -80,6 +80,7 @@ so explicitly instead of failing with a raw error — see
 		newNetworkCmd(),
 		newSecretCmd(),
 		newModelsCmd(),
+		newFilesCmd(),
 		newVersionCmd(),
 	)
 	return root
