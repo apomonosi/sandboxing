@@ -36,3 +36,12 @@ test("manifest: the walkthrough's media exist", () => {
     }
   }
 });
+
+test("manifest: secrets never reach argv or the keychain unasked", () => {
+  // The value goes to setSecret, which passes it as stdin; the keychain
+  // is written only behind the "Remember" choice.
+  assert.ok(/c\.setSecret\(name, decl\.name, value\)/.test(source));
+  const stores = [...source.matchAll(/\.store\(/g)];
+  assert.equal(stores.length, 1, "one place stores a secret");
+  assert.ok(/remember\.id === "yes"\) \{\s*await store\.store/.test(source), "the keychain is written only when asked");
+});

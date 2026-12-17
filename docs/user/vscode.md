@@ -130,6 +130,30 @@ organisation can ship a profile with its internal hosts already allowed
 and choose it in the wizard's *Profile* step. Check the plan dialog before
 you confirm: it lists every reachable host and what added it.
 
+### API keys and other secrets
+
+A profile can put an agent's configuration into the sandbox, such as pi's
+`~/.pi/agent/models.json`, and name the secrets it needs, such as the
+model provider's API key; see
+[Files and secrets](../reference/profile-schema.md#files-and-secrets). The
+plan dialog lists both. After you confirm it, the wizard asks for each
+secret in a password box (leave it empty to skip), before anything is
+created, and gives the values to the sandbox once it runs, before the
+agent terminal opens. They go to agentctl on its stdin, never as an
+argument, and end up only in the sandbox, as
+`~/.agentctl/secrets/<NAME>`.
+
+- **Remember in my keychain** (off unless you pick it) keeps the value in
+  VS Code's SecretStorage, which is your OS keychain, under the secret's
+  name: the next sandbox that asks for the same secret offers it. *Forget
+  a Secret Saved in the Keychain…* removes it again.
+- **Set Secret…** on a running sandbox (right-click, or the key icon on a
+  sandbox whose profile declares secrets) sets or replaces one later. It
+  shows which are set, never their values.
+
+The agent can read its secrets: that's what they're for. Use a key that is
+yours, revocable and budgeted, not a shared one.
+
 Review mode is the default and the one to use: see [Review Mode](review-mode.md)
 for how it works underneath.
 
@@ -197,6 +221,9 @@ sandbox can do.
   and open sandboxes, but not create one for the folder or fetch, merge or
   accept changes into it: those run git there, and a repository can
   configure git to run commands.
+- **Secrets stay out of argv, logs and settings.** A secret goes to
+  agentctl over stdin; it's stored on your machine only if you tick
+  *Remember*, and then only in the OS keychain.
 - **No `sudo`.** Setting up Incus or Lima is left to you; *Set Up agentctl*
   opens the [installation guide](installation.md).
 

@@ -58,6 +58,9 @@ func Merge(base, override Policy) Policy {
 	// narrow-only asymmetry.)
 	out.Packages = dedupe(append(append([]string(nil), base.Packages...), override.Packages...))
 
+	out.Files = mergeFiles(base.Files, override.Files)
+	out.Secrets = mergeSecrets(base.Secrets, override.Secrets)
+
 	out.Mounts = append(append([]Mount(nil), base.Mounts...), override.Mounts...)
 	out.MountPolicy = mergeMountPolicy(base.MountPolicy, override.MountPolicy)
 

@@ -26,7 +26,10 @@ func newDeleteCmd() *cobra.Command {
 			}); handled {
 				return err
 			}
-			return p.Delete(cmd.Context(), args[0], force)
+			if err := p.Delete(cmd.Context(), args[0], force); err != nil {
+				return err
+			}
+			return removeRecord(args[0])
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "delete even if the instance is running")

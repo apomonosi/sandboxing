@@ -270,6 +270,9 @@ export function instanceTooltip(inst: Instance): string {
   for (const m of inst.mounts) {
     lines.push(`Mount: ${m.host_path} → ${m.guest_path} (${m.writable ? "WRITABLE" : "read-only"})`);
   }
+  if (inst.secrets.length > 0) {
+    lines.push(`Secrets: ${inst.secrets.join(", ")} (Set Secret… to give or change one)`);
+  }
   return lines.map((l) => displaySafe(l, 500)).join("\n");
 }
 
@@ -343,6 +346,15 @@ export function formatPlan(plan: CreatePlan): string {
   }
   if (plan.agent) {
     out.push(`Agent installed: ${plan.agent}`);
+  }
+  if (plan.files.length > 0 || plan.secrets.length > 0) {
+    out.push("");
+  }
+  for (const f of plan.files) {
+    out.push(`File put into the sandbox: ~/${f.path} (mode ${f.mode}, ${f.size} bytes)`);
+  }
+  for (const s of plan.secrets) {
+    out.push(`Secret asked for next: ${s.name}${s.description ? ` (${s.description})` : ""}`);
   }
   return out.join("\n");
 }

@@ -27,7 +27,7 @@ import {
 } from "./present";
 import { readSettings } from "./settings";
 import { ChangeDecorations, ChangesTree, Node, SandboxTree } from "./trees";
-import { ChangesListing, CreatePlan, FileChange, Instance, PlanMount, Task } from "./types";
+import { ChangesListing, CreatePlan, FileChange, Instance, PlanMount, SecretDecl, Task } from "./types";
 
 const SCHEME = "agentctl-review";
 
@@ -296,10 +296,70 @@ export function activate(context: vscode.ExtensionContext): void {
       await editNetwork(client(), name);
     }
   });
+  register("agentctl.setSecret", async (n?: Node) => {
+    const name = await sandboxArg(n, (i) => i.status === "running", "set a secret in");
+    if (!name) {
+      return;
+    }
+    const c = client();
+    const listing = await c.secrets(name);
+    type Item = vscode.QuickPickItem & { decl?: SecretDecl; other?: boolean };
+    const items: Item[] = listing.secrets.map((s) => ({
+      label: `$(key) ${s.name}`,
+      description: s.set === undefined ? undefined : s.set ? "set" : "not set",
+      detail: s.declared ? (s.description ? displaySafe(s.description) : undefined) : "not declared by a profile",
+      decl: { name: s.name, description: s.description },
+    }));
+    items.push({ label: "$(add) Another secret…", other: true });
+    const picked = await vscode.window.showQuickPick(items, { title: `Secret to set in ${displaySafe(name)}` });
+    if (!picked) {
+      return;
+    }
+    let decl = picked.decl;
+    if (picked.other) {
+      const secret = await vscode.window.showInputBox({
+        title: "Secret name",
+        prompt: "Upper-case letters, digits and _; read in the sandbox from ~/.agentctl/secrets/<NAME>",
+        validateInput: (v) => (/^[A-Z][A-Z0-9_]{0,63}$/.test(v) ? undefined : "e.g. LITELLM_API_KEY"),
+      });
+      if (!secret) {
+        return;
+      }
+      decl = { name: secret };
+    }
+    if (!decl) {
+      return;
+    }
+    const value = await askSecret(context.secrets, name, decl);
+    if (value === undefined || value === "skip") {
+      return;
+    }
+    await withProgress(`Setting ${decl.name} in ${name}`, async () => {
+      log(await c.setSecret(name, decl.name, value));
+    });
+  });
+  register("agentctl.forgetSecret", async () => {
+    const secret = await vscode.window.showInputBox({
+      title: "Forget a secret saved in your keychain",
+      prompt: "Its name, e.g. LITELLM_API_KEY. Sandboxes that have it keep it.",
+      validateInput: (v) => (/^[A-Z][A-Z0-9_]{0,63}$/.test(v) ? undefined : "e.g. LITELLM_API_KEY"),
+    });
+    if (secret) {
+      await context.secrets.delete(keychainKey(secret));
+      void vscode.window.showInformationMessage(`${secret} is no longer in your keychain.`);
+    }
+  });
   register("agentctl.create", async () => {
-    const made = await createWizard(client, refresh, context.workspaceState, context.globalState);
+    const made = await createWizard(client, refresh, context.workspaceState, context.globalState, context.secrets);
     if (!made) {
       return;
+    }
+    // create --agent leaves it running: its secrets can go in now, before
+    // the agent is opened.
+    let secretsGiven = made.secrets.size === 0;
+    if (!secretsGiven && (await client().status(made.name)).status === "running") {
+      await applySecrets(client(), made.name, made.secrets);
+      secretsGiven = true;
     }
     if (made.agent) {
       // The agent terminal runs the agent installed here, without asking.
@@ -314,6 +374,15 @@ export function activate(context: vscode.ExtensionContext): void {
     );
     if (pick === startAndOpen || pick === "Start") {
       await startSandbox(made.name);
+      if (!secretsGiven) {
+        await applySecrets(client(), made.name, made.secrets);
+        secretsGiven = true;
+      }
+    }
+    if (!secretsGiven) {
+      void vscode.window.showInformationMessage(
+        `${[...made.secrets.keys()].join(", ")} not set: the sandbox isn't running. Start it, then use Set Secret….`,
+      );
     }
     if (pick === startAndOpen) {
       const listing = changes.listing(made.name);
@@ -775,6 +844,84 @@ interface Created {
   name: string;
   mode: CreateRequest["mode"];
   agent?: string;
+  /** Secret values to give the sandbox once it runs; held in memory only. */
+  secrets: Map<string, string>;
+}
+
+/** Where "Remember" keeps a secret: the OS keychain, by secret name. */
+const keychainKey = (secret: string): string => `agentctl.secret.${secret}`;
+
+/**
+ * Asks for one secret's value: from the keychain if you saved it there,
+ * else typed into a password box. "skip" leaves it unset; undefined is
+ * a cancel.
+ */
+async function askSecret(
+  store: vscode.SecretStorage,
+  sandbox: string,
+  decl: SecretDecl,
+): Promise<string | "skip" | undefined> {
+  const key = keychainKey(decl.name);
+  const saved = await store.get(key);
+  if (saved) {
+    const pick = await vscode.window.showQuickPick(
+      [
+        { label: "$(key) Use the saved value", detail: "From your keychain, where you asked VS Code to remember it", id: "saved" },
+        { label: "$(edit) Enter a new value", id: "new" },
+        { label: "Skip for now", detail: "Set it later with Set Secret…", id: "skip" },
+      ],
+      { title: `${decl.name} for ${displaySafe(sandbox)}`, placeHolder: decl.description ? displaySafe(decl.description) : undefined, ignoreFocusOut: true },
+    );
+    if (!pick || pick.id === "skip") {
+      return pick ? "skip" : undefined;
+    }
+    if (pick.id === "saved") {
+      return saved;
+    }
+  }
+  const value = await vscode.window.showInputBox({
+    title: `${decl.name} for ${displaySafe(sandbox)}`,
+    prompt:
+      (decl.description ? `${displaySafe(decl.description)}. ` : "") +
+      "Written into the sandbox as ~/.agentctl/secrets/" +
+      decl.name +
+      ", where the agent can read it: use a key you can revoke. Leave empty to skip.",
+    password: true,
+    ignoreFocusOut: true,
+  });
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value.trim() === "") {
+    return "skip";
+  }
+  const remember = await vscode.window.showQuickPick(
+    [
+      { label: "Don't remember it", detail: "VS Code passes it to the sandbox and forgets it", id: "no" },
+      { label: "$(key) Remember in my keychain", detail: `Offered again for ${decl.name} in other sandboxes`, id: "yes" },
+    ],
+    { title: `Remember ${decl.name}?`, ignoreFocusOut: true },
+  );
+  if (!remember) {
+    return undefined;
+  }
+  if (remember.id === "yes") {
+    await store.store(key, value);
+  }
+  return value;
+}
+
+/** Gives a running sandbox its secrets; reports, never echoes, each. */
+async function applySecrets(c: Agentctl, name: string, secrets: Map<string, string>): Promise<void> {
+  for (const [secret, value] of secrets) {
+    try {
+      log(await c.setSecret(name, secret, value));
+    } catch (e) {
+      void vscode.window.showErrorMessage(
+        `Couldn't set ${secret} in ${displaySafe(name)}: ${displaySafe(e instanceof Error ? e.message : String(e), 400)}. Try Set Secret… once it runs.`,
+      );
+    }
+  }
 }
 
 async function createWizard(
@@ -782,6 +929,7 @@ async function createWizard(
   refresh: () => Promise<void>,
   state: vscode.Memento,
   global: vscode.Memento,
+  store: vscode.SecretStorage,
 ): Promise<Created | undefined> {
   requireTrust();
   const folders = vscode.workspace.workspaceFolders ?? [];
@@ -916,11 +1064,23 @@ async function createWizard(
   if (ok !== "Create") {
     return;
   }
+  // Asked before anything is created, so a cancel leaves nothing behind.
+  // The values stay in memory until the sandbox runs.
+  const secrets = new Map<string, string>();
+  for (const decl of plan.secrets) {
+    const v = await askSecret(store, name, decl);
+    if (v === undefined) {
+      return;
+    }
+    if (v !== "skip") {
+      secrets.set(decl.name, v);
+    }
+  }
   await withProgress(`Creating ${name}${agent ? ` and installing ${agent}` : ""}`, async () => {
     log(await c.create(req));
     await refresh();
   });
-  return { name, mode: mode.value, agent };
+  return { name, mode: mode.value, agent, secrets };
 }
 
 /**

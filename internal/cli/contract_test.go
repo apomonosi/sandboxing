@@ -74,6 +74,28 @@ func TestJSONContract(t *testing.T) {
 	writeDoc(t, p, dir, "list.json", "--output", "json", "list")
 	writeDoc(t, p, dir, "status.json", "--output", "json", "status", "demo")
 	writeDoc(t, p, dir, "changes.json", "--output", "json", "changes", "list", "demo")
+
+	// A profile with files and secrets, on a provider of its own so the
+	// documents above stay as they are.
+	profiles := t.TempDir()
+	if err := os.WriteFile(filepath.Join(profiles, "llm.yaml"), []byte(filesProfile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pk := localGuest{fake.New()}
+	writeDoc(t, pk, dir, "plan-files.json", "--profile-dir", profiles, "--output", "json", "create", "keyed", "--image=ubuntu", "--plan", "--mount-none", "--profile=llm")
+	for _, args := range [][]string{
+		{"--profile-dir", profiles, "create", "keyed", "--image=ubuntu", "--mount-none", "--profile=llm"},
+		{"start", "keyed"},
+	} {
+		if out, err := executeProvider(t, pk, args...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	if out, err := executeStdin(t, pk, "x", "secret", "set", "--", "keyed", "EXTRA_TOKEN"); err != nil {
+		t.Fatalf("secret set: %v\n%s", err, out)
+	}
+	writeDoc(t, pk, dir, "secrets.json", "--output", "json", "secret", "list", "--", "keyed")
+	writeDoc(t, pk, dir, "status-secrets.json", "--output", "json", "status", "--", "keyed")
 }
 
 func writeDoc(t *testing.T, p localGuest, dir, file string, args ...string) {

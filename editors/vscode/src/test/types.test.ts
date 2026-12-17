@@ -12,6 +12,7 @@ import {
   parseNetworkDoc,
   parsePresets,
   parseProfileNames,
+  parseSecretListing,
   parseVersion,
 } from "../types";
 
@@ -34,6 +35,9 @@ const parsers: Record<string, (v: unknown) => unknown> = {
   "profiles.json": parseProfileNames,
   "network.json": parseNetworkDoc,
   "network-change.json": parseNetworkDoc,
+  "plan-files.json": parseCreatePlan,
+  "secrets.json": parseSecretListing,
+  "status-secrets.json": (v) => parseInstance(v),
 };
 
 // The documents agentctl itself printed: the checked-in copies, and in
@@ -120,4 +124,27 @@ test("images fixture: Lima's spelling, checked against its templates", () => {
   assert.ok(im.images.every((i) => i.ref.startsWith("template://")));
   assert.equal(im.images.filter((i) => i.recommended).length, 1);
   assert.ok(im.images.some((i) => i.source === "lima"));
+});
+
+test("files and secrets fixtures: names, never values or content", () => {
+  const plan = parseCreatePlan(load(FIXTURES, "plan-files.json"));
+  assert.deepEqual(plan.files, [{ path: ".pi/agent/models.json", mode: "0644", size: 47 }]);
+  assert.deepEqual(plan.secrets, [{ name: "LLM_KEY", description: "the model provider's API key" }]);
+  assert.deepEqual(parseCreatePlan(load(FIXTURES, "plan-live.json")).secrets, []);
+  const list = parseSecretListing(load(FIXTURES, "secrets.json"));
+  assert.ok(list.running);
+  assert.deepEqual(
+    list.secrets.map((s) => [s.name, s.declared, s.set]),
+    [
+      ["LLM_KEY", true, false],
+      ["EXTRA_TOKEN", false, true],
+    ],
+  );
+  assert.deepEqual(parseInstance(load(FIXTURES, "status-secrets.json")).secrets, ["LLM_KEY"]);
+  assert.deepEqual(parseInstances(load(FIXTURES, "list.json"))[0].secrets, []);
+  // An agentctl from before secrets: no fields, no secrets.
+  const old = load(FIXTURES, "plan-review.json") as Record<string, unknown>;
+  delete old.files;
+  delete old.secrets;
+  assert.deepEqual(parseCreatePlan(old).files, []);
 });

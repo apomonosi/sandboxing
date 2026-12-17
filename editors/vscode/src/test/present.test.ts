@@ -168,3 +168,12 @@ test("fileBadge", () => {
     ["M", "A", "D", "R", "U", "M"],
   );
 });
+
+test("formatPlan lists profile files and the secrets asked for", () => {
+  const plan = parseCreatePlan(
+    JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "src", "test", "fixtures", "plan-files.json"), "utf8")),
+  );
+  const text = formatPlan(plan);
+  assert.match(text, /File put into the sandbox: ~\/\.pi\/agent\/models\.json \(mode 0644, 47 bytes\)/);
+  assert.match(text, /Secret asked for next: LLM_KEY \(the model provider's API key\)/);
+});

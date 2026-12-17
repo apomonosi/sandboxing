@@ -42,5 +42,7 @@
     "cpuCores": 2,
     "memory": "4GiB",
     "diskSize": "20GiB"
-  }
+  },
+  "files": [],
+  "secrets": []
 }

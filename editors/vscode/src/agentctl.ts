@@ -12,6 +12,8 @@ import {
   NetworkPolicyDoc,
   NetworkRule,
   Preset,
+  SecretListing,
+  parseSecretListing,
   VersionInfo,
   ImageSuggestions,
   parseChangesListing,
@@ -118,10 +120,14 @@ export class Agentctl {
     return this.opts.bin;
   }
 
-  run(args: readonly string[]): Promise<RunResult> {
+  /**
+   * Runs agentctl with args. input, when given, is its stdin: how a
+   * secret reaches agentctl, never through argv.
+   */
+  run(args: readonly string[], input?: string): Promise<RunResult> {
     const argv = this.argv(args);
     return new Promise((resolve, reject) => {
-      execFile(
+      const child = execFile(
         this.opts.bin,
         argv,
         {
@@ -144,6 +150,9 @@ export class Agentctl {
           resolve({ stdout, stderr });
         },
       );
+      if (input !== undefined) {
+        child.stdin?.end(input);
+      }
     });
   }
 
@@ -182,6 +191,15 @@ export class Agentctl {
 
   start(name: string): Promise<RunResult> {
     return this.run(["start", "--", name]);
+  }
+
+  /** Sets a secret in a running sandbox; the value goes over stdin. */
+  setSecret(name: string, secret: string, value: string): Promise<RunResult> {
+    return this.run(["secret", "set", "--", name, secret], value);
+  }
+
+  secrets(name: string): Promise<SecretListing> {
+    return this.json(["secret", "list", "--", name], parseSecretListing);
   }
 
   stop(name: string): Promise<RunResult> {

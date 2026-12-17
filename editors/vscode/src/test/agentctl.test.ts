@@ -19,6 +19,7 @@ import {
 const STUB = `#!/usr/bin/env node
 const fs = require("fs");
 fs.appendFileSync(process.env.STUB_LOG, JSON.stringify(process.argv.slice(2)) + "\\n");
+if (process.env.STUB_STDIN) fs.writeFileSync(process.env.STUB_STDIN, fs.readFileSync(0));
 if (process.env.STUB_STDOUT) process.stdout.write(fs.readFileSync(process.env.STUB_STDOUT));
 if (process.env.STUB_STDERR) process.stderr.write(process.env.STUB_STDERR);
 process.exit(Number(process.env.STUB_EXIT || 0));
@@ -43,6 +44,7 @@ beforeEach(() => {
   delete process.env.STUB_STDOUT;
   delete process.env.STUB_STDERR;
   delete process.env.STUB_EXIT;
+  delete process.env.STUB_STDIN;
 });
 
 function calls(): string[][] {
@@ -128,6 +130,21 @@ test("plan asks for JSON and parses it", { skip }, async () => {
   const plan = await new Agentctl({ bin }).plan({ name: "demo", image: "i", mode: "isolated" });
   assert.equal(plan.agent, "claude");
   assert.deepEqual(calls(), [["--output=json", "create", "--plan", "--image=i", "--mount-none", "--", "demo"]]);
+});
+
+test("setSecret: the value goes over stdin, never argv", { skip }, async () => {
+  const got = path.join(dir, "stdin");
+  process.env.STUB_STDIN = got;
+  await new Agentctl({ bin }).setSecret("demo", "LLM_KEY", "sk-secret");
+  assert.deepEqual(calls(), [["secret", "set", "--", "demo", "LLM_KEY"]]);
+  assert.equal(fs.readFileSync(got, "utf8"), "sk-secret");
+});
+
+test("secrets: lists as JSON", { skip }, async () => {
+  stdout(fs.readFileSync(path.join(__dirname, "..", "..", "src", "test", "fixtures", "secrets.json"), "utf8"));
+  const l = await new Agentctl({ bin }).secrets("keyed");
+  assert.equal(l.secrets[0].name, "LLM_KEY");
+  assert.deepEqual(calls(), [["--output=json", "secret", "list", "--", "keyed"]]);
 });
 
 test("version: refuses an unknown schema", { skip }, async () => {

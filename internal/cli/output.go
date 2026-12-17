@@ -121,12 +121,20 @@ type instanceJSON struct {
 	Mode string `json:"mode"`
 	// ReviewProject is the host project of a review sandbox.
 	ReviewProject string `json:"reviewProject,omitempty"`
+	// Secrets names the secrets its profiles declare (from the host-side
+	// record; whether each is set needs `agentctl secret list`).
+	Secrets []string `json:"secrets,omitempty"`
 }
 
 func newInstanceJSON(inst *provider.Instance) instanceJSON {
 	j := instanceJSON{Instance: *inst, Mode: sandboxMode(inst.Mounts)}
 	if m, ok := reviewMount(inst.Mounts); ok {
 		j.ReviewProject = m.HostPath
+	}
+	if rec, err := loadRecord(inst.Name); err == nil {
+		for _, s := range rec.Secrets {
+			j.Secrets = append(j.Secrets, s.Name)
+		}
 	}
 	return j
 }

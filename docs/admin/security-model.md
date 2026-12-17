@@ -281,6 +281,36 @@ reading `~/.ssh`. agentctl creates Lima sandboxes with both off, and refuses to
 start one whose effective configuration turns either back on — see
 [Lima setup](providers/lima-setup.md#ssh-agent-and-x11-forwarding).
 
+## Secrets and profile files
+
+A profile can carry configuration into the sandbox (`spec.files`) and name
+secrets the sandbox needs (`spec.secrets`); see
+[Files and secrets](../reference/profile-schema.md#files-and-secrets).
+What was decided, and why:
+
+- **A secret's value is never in a profile**, nor in the repository,
+  agentctl's records, a command line or a log. `agentctl secret set` reads
+  it from stdin and writes it straight into the guest, as
+  `~/.agentctl/secrets/<NAME>`, mode 0600 in a 0700 directory. The VS Code
+  extension pipes it the same way; it stores it on your machine only if you
+  tick "Remember", and then only in the OS keychain (VS Code's
+  SecretStorage).
+- **The agent can read it.** The secret is there so the agent's own
+  configuration can use it, and the agent runs as the same user. File
+  permissions keep other guest users out, not the agent. So give a sandbox
+  a key that is personal, revocable and budgeted, never a shared or
+  long-lived admin credential, and revoke it when the sandbox is deleted.
+  The egress allowlist still decides where the agent can send it.
+- **Profile files land in the guest only.** They're written into the
+  sandbox user's home, as that user, under paths relative to it with no
+  `..`, never under `~/.agentctl` and never on the host. They can't widen
+  what the sandbox reaches; they can change what the agent does, as its
+  configuration, which is why `create --plan` lists each (path, mode,
+  size) and why a shared profile's `files` deserve the review a script
+  would get.
+- Files are written once, at the first start, and an existing file is
+  kept, so agentctl never overwrites what the agent or you changed.
+
 ## What's honest about current limitations
 
 `agentctl` is explicit, via its [capability model](../reference/capability-model.md),

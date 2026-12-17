@@ -26,6 +26,16 @@ type createPlan struct {
 	Mounts        []planMount   `json:"mounts"`
 	Packages      []string      `json:"packages"`
 	Resources     planResources `json:"resources"`
+	// Files the profiles put into the sandbox user's home at the first
+	// start (never their content here), and the secrets they ask for.
+	Files   []planFile       `json:"files"`
+	Secrets []profile.Secret `json:"secrets"`
+}
+
+type planFile struct {
+	Path string `json:"path"`
+	Mode string `json:"mode"`
+	Size int    `json:"size"`
 }
 
 type planNetwork struct {
@@ -117,6 +127,13 @@ func buildCreatePlan(name, providerName, image string, profiles []string, agentS
 		}
 		pl.Network.Ports = append(pl.Network.Ports, planPortPublish{Host: p.Host, Guest: p.Guest, Protocol: proto})
 	}
+	pl.Files = []planFile{}
+	for _, f := range policy.Files {
+		mode, _ := f.FileMode()
+		path, _ := profile.CleanGuestPath(f.Path)
+		pl.Files = append(pl.Files, planFile{Path: path, Mode: fmt.Sprintf("%04o", mode), Size: len(f.Content)})
+	}
+	pl.Secrets = append([]profile.Secret{}, policy.Secrets...)
 	rm, hasReview := reviewMount(mounts)
 	for _, m := range mounts {
 		pl.Mounts = append(pl.Mounts, planMount{HostPath: m.HostPath, GuestPath: m.GuestPath, Writable: m.Writable, Review: hasReview && m == rm})
@@ -181,6 +198,16 @@ func renderCreatePlan(w io.Writer, pl createPlan, json bool) error {
 	}
 	if len(pl.Packages) > 0 {
 		fmt.Fprintf(w, "Packages: %s\n", strings.Join(pl.Packages, " "))
+	}
+	for _, f := range pl.Files {
+		fmt.Fprintf(w, "File: ~/%s (mode %s, %d bytes; written at the first start unless already there)\n", f.Path, f.Mode, f.Size)
+	}
+	for _, s := range pl.Secrets {
+		desc := ""
+		if s.Description != "" {
+			desc = ": " + s.Description
+		}
+		fmt.Fprintf(w, "Secret: %s%s (set with agentctl secret set %s %s)\n", s.Name, desc, pl.Name, s.Name)
 	}
 	return nil
 }

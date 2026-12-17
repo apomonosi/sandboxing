@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/apomonosi/sandboxing/internal/profile"
@@ -83,6 +85,9 @@ on every start.`,
 			}
 			if err := retryPendingAgentInstall(cmd.Context(), w, p, name); err != nil {
 				return err
+			}
+			if err := ensureGuestFiles(cmd.Context(), reviewOut(cmd), p, name); err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "agentctl: warning: %v\n", err)
 			}
 			if statusErr == nil {
 				return ensureReview(cmd.Context(), reviewOut(cmd), p, name, inst.Mounts)

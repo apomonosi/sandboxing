@@ -264,6 +264,19 @@ func newCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// Kept on the host: the backends record no profiles, and the
+			// files go into the guest only once it runs.
+			if len(policy.Files) > 0 || len(policy.Secrets) > 0 {
+				rec, err := recordFromPolicy(policy)
+				if err == nil {
+					err = saveRecord(name, rec)
+				}
+				if err != nil {
+					return fmt.Errorf("recording %s's profile files and secrets: %w", name, err)
+				}
+			} else if err := removeRecord(name); err != nil {
+				return err
+			}
 			renderMounts(w, instSpec.Mounts, jsonOutput(cmd))
 
 			if agentName != "" {
@@ -281,6 +294,9 @@ func newCreateCmd() *cobra.Command {
 					renderConfinement(w, inst.Confinement, jsonOutput(cmd))
 				}
 				if err := installAgent(cmd.Context(), w, p, name, agentSpec); err != nil {
+					return err
+				}
+				if err := ensureGuestFiles(cmd.Context(), reviewOut(cmd), p, name); err != nil {
 					return err
 				}
 				if err := ensureReview(cmd.Context(), reviewOut(cmd), p, name, instSpec.Mounts); err != nil {

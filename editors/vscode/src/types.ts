@@ -26,6 +26,8 @@ export interface Instance {
   confinement?: string;
   mode: Mode;
   reviewProject?: string;
+  /** Secrets its profiles declare, by name; never values. */
+  secrets: string[];
 }
 
 export interface Commit {
@@ -114,6 +116,23 @@ export interface CreatePlan {
   mounts: PlanMount[];
   packages: string[];
   resources: { cpuCores?: number; memory?: string; diskSize?: string };
+  /** Files the profiles put into the sandbox's home at the first start. */
+  files: { path: string; mode: string; size: number }[];
+  /** Secrets the profiles ask for; the wizard asks for each value. */
+  secrets: SecretDecl[];
+}
+
+export interface SecretDecl {
+  name: string;
+  description?: string;
+}
+
+/** `agentctl secret list`: never a value. */
+export interface SecretListing {
+  schemaVersion: number;
+  sandbox: string;
+  running: boolean;
+  secrets: { name: string; description?: string; declared: boolean; set?: boolean }[];
 }
 
 export class SchemaError extends Error {
@@ -214,6 +233,33 @@ export function parseInstance(v: unknown, what = "instance"): Instance {
     confinement: optStr(o, "confinement", what),
     mode: mode(str(o, "mode", what), `${what}.mode`),
     reviewProject: optStr(o, "reviewProject", what),
+    secrets: arr(o, "secrets", what, strItem),
+  };
+}
+
+function secretDecl(v: unknown, what: string): SecretDecl {
+  const o = obj(v, what);
+  return { name: str(o, "name", what), description: optStr(o, "description", what) };
+}
+
+export function parseSecretListing(v: unknown): SecretListing {
+  const o = obj(v, "secrets");
+  const schemaVersion = num(o, "schemaVersion", "secrets");
+  if (schemaVersion !== 1) {
+    throw new SchemaError(`secret list schemaVersion ${schemaVersion}`);
+  }
+  return {
+    schemaVersion,
+    sandbox: str(o, "sandbox", "secrets"),
+    running: bool(o, "running", "secrets"),
+    secrets: arr(o, "secrets", "secrets", (x, w) => {
+      const so = obj(x, w);
+      return {
+        ...secretDecl(x, w),
+        declared: bool(so, "declared", w),
+        set: so.set === undefined || so.set === null ? undefined : bool(so, "set", w),
+      };
+    }),
   };
 }
 
@@ -344,6 +390,11 @@ export function parseCreatePlan(v: unknown): CreatePlan {
       memory: typeof res.memory === "string" ? res.memory : undefined,
       diskSize: typeof res.diskSize === "string" ? res.diskSize : undefined,
     },
+    files: arr(o, "files", "plan", (f, w) => {
+      const fo = obj(f, w);
+      return { path: str(fo, "path", w), mode: str(fo, "mode", w), size: num(fo, "size", w) };
+    }),
+    secrets: arr(o, "secrets", "plan", secretDecl),
   };
 }
 

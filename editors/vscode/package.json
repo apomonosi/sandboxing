@@ -2,7 +2,7 @@
   "name": "agentctl",
   "displayName": "agentctl: sandboxed coding agents",
   "description": "Run coding agents in agentctl VM sandboxes and review what they commit, from VS Code.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "apomonosi",
   "license": "MIT",
   "repository": {
@@ -210,6 +210,17 @@
         "icon": "$(globe)"
       },
       {
+        "command": "agentctl.setSecret",
+        "title": "Set Secret…",
+        "category": "agentctl",
+        "icon": "$(key)"
+      },
+      {
+        "command": "agentctl.forgetSecret",
+        "title": "Forget a Secret Saved in the Keychain…",
+        "category": "agentctl"
+      },
+      {
         "command": "agentctl.newTask",
         "title": "New Task…",
         "category": "agentctl",
@@ -309,6 +320,11 @@
       ],
       "view/item/context": [
         {
+          "command": "agentctl.setSecret",
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running\\..*\\.secrets$/",
+          "group": "inline@5"
+        },
+        {
           "command": "agentctl.start",
           "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.stopped/",
           "group": "inline@1"
@@ -354,6 +370,11 @@
           "group": "3_info@2"
         },
         {
+          "command": "agentctl.setSecret",
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running/",
+          "group": "3_info@3"
+        },
+        {
           "command": "agentctl.delete",
           "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.(running|stopped)/",
           "group": "9_danger@1"
@@ -397,6 +418,11 @@
           "command": "agentctl.editNetwork",
           "when": "view == agentctl.changes && viewItem == review.sandbox",
           "group": "3_info@2"
+        },
+        {
+          "command": "agentctl.setSecret",
+          "when": "view == agentctl.changes && viewItem == review.sandbox",
+          "group": "3_info@4"
         },
         {
           "command": "agentctl.status",

@@ -131,6 +131,35 @@ it. Under `--output json` each subcommand prints the sandbox's policy
 `revoke`, `added` or `removed`. `--preview` shows the result without
 applying it.
 
+## Secrets
+
+### `agentctl secret`
+
+`agentctl secret set <name> <NAME>` / `secret list <name>` /
+`secret delete <name> <NAME>`
+
+Give a sandbox the secrets its profiles declare (`spec.secrets`, see
+[Files and secrets](../reference/profile-schema.md#files-and-secrets)),
+such as the API key of a model provider. `set` reads the value from
+stdin, without echo when stdin is a terminal, and never from the command
+line, so it stays out of your shell history and the process list; one
+trailing newline is dropped. It writes the value into the running sandbox
+as `~/.agentctl/secrets/<NAME>` (directory 0700, file 0600). Nothing is
+kept on the host.
+
+```bash
+agentctl secret set demo LITELLM_API_KEY          # prompts, no echo
+pbpaste | agentctl secret set demo LITELLM_API_KEY
+```
+
+The sandbox must be running. A name its profiles don't declare is set all
+the same, with a note. `list` shows each declared secret and, when the
+sandbox is running, whether it is set; never a value. Under
+`--output json`: `schemaVersion`, `sandbox`, `running` and `secrets`
+(`name`, `description`, `declared`, `set`; `set` is absent when the
+sandbox isn't running). `status --output json` also names the declared
+secrets, under `secrets`.
+
 ## Interactive access
 
 ### `agentctl shell <name> [--root] [--workdir <dir>]`

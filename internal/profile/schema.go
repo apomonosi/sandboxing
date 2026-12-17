@@ -48,6 +48,12 @@ type Policy struct {
 	// worth being clear that it is not a security control and cannot be
 	// used as one. See docs/user/profiles-and-policies.md.
 	Packages []string `yaml:"packages"`
+	// Files are written into the sandbox user's home at first start (see
+	// GuestFile). A later layer's file replaces one at the same path.
+	Files []GuestFile `yaml:"files"`
+	// Secrets the sandbox needs and the profile can't carry, given with
+	// `agentctl secret set` (see Secret). Union on merge.
+	Secrets []Secret `yaml:"secrets"`
 }
 
 type NetworkPolicy struct {
