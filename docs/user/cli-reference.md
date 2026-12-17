@@ -271,8 +271,9 @@ commits that haven't been fetched, unless `--force`.
 | `changes apply <name> <task> <path>... [--allow-protected]` | Copy uncommitted files out of the task's worktree |
 | `changes discard <name> <task> [<path>...]` | Throw away uncommitted changes in the sandbox |
 
-`list`, `fetch`, `merge` and `apply` take `--profile` to choose whose
-`mountPolicy.protectedPaths` apply (default: the default profile).
+`list`, `fetch`, `merge` and `apply` flag the built-in protected paths,
+those of the profiles the sandbox was created with, and those of the
+profiles named with `--profile` (default: the default profile).
 
 ## Images
 

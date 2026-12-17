@@ -157,20 +157,29 @@ func resolveReview(cmd *cobra.Command, name string) (*reviewTarget, error) {
 	return &reviewTarget{p: p, name: name, project: m.HostPath, layout: l, exec: guestExec(p, name)}, nil
 }
 
-// protectedPatterns resolves the protected-path patterns from the
-// profiles named with --profile, or the default profile.
-func protectedPatterns(cmd *cobra.Command) ([]string, error) {
+// protectedPatterns resolves the protected-path patterns for a sandbox:
+// those of the profiles named with --profile (or the default profile),
+// plus those of the profiles the sandbox was created with, as its record
+// keeps them. A pattern is only ever added, so running a command with
+// another --profile can't drop one the sandbox's own profiles set.
+func protectedPatterns(cmd *cobra.Command, sandbox string) ([]string, error) {
 	profiles, _ := cmd.Flags().GetStringSlice("profile")
 	profiles = profilesOrDefault(cmd, profiles)
 	policy, err := spec.ResolvePolicy(profiles, profileDirFlag(cmd), profile.Policy{})
 	if err != nil {
 		return nil, err
 	}
-	return profile.ProtectedPathPatterns(policy.MountPolicy), nil
+	rec, err := loadRecord(sandbox)
+	if err != nil {
+		return nil, err
+	}
+	mp := policy.MountPolicy
+	mp.ProtectedPaths = append(append([]string(nil), mp.ProtectedPaths...), rec.ProtectedPaths...)
+	return profile.ProtectedPathPatterns(mp), nil
 }
 
 func addProtectedProfileFlag(cmd *cobra.Command) {
-	cmd.Flags().StringSlice("profile", nil, "profile(s) whose mountPolicy.protectedPaths apply (default: the default profile)")
+	cmd.Flags().StringSlice("profile", nil, "more profile(s) whose mountPolicy.protectedPaths apply (default: the default profile); the sandbox's own profiles' always do")
 }
 
 // terminalSafe wraps w so that, when it is a terminal, the sandbox's
@@ -377,7 +386,7 @@ func changesListRunE(cmd *cobra.Command, args []string) error {
 	if len(args) > 1 {
 		only = args[1]
 	}
-	patterns, err := protectedPatterns(cmd)
+	patterns, err := protectedPatterns(cmd, t.name)
 	if err != nil {
 		return err
 	}
@@ -524,7 +533,7 @@ them, or apply single uncommitted files.`,
 			if err := review.ValidateTask(task); err != nil {
 				return err
 			}
-			patterns, err := protectedPatterns(cmd)
+			patterns, err := protectedPatterns(cmd, t.name)
 			if err != nil {
 				return err
 			}
@@ -579,7 +588,7 @@ them, or apply single uncommitted files.`,
 			if err := review.ValidateTask(task); err != nil {
 				return err
 			}
-			patterns, err := protectedPatterns(cmd)
+			patterns, err := protectedPatterns(cmd, t.name)
 			if err != nil {
 				return err
 			}
@@ -632,7 +641,7 @@ them, or apply single uncommitted files.`,
 			if err != nil {
 				return err
 			}
-			patterns, err := protectedPatterns(cmd)
+			patterns, err := protectedPatterns(cmd, t.name)
 			if err != nil {
 				return err
 			}

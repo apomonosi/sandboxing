@@ -25,6 +25,9 @@ AGENTCTL_JSON_CONTRACT_DIR=/tmp/contract npm test
 ```
 
 Press F5 in VS Code with this folder open to run it in an Extension
-Development Host. Its code never imports `vscode` outside `extension.ts`,
-`settings.ts` and `trees.ts`, so everything else is testable without
-VS Code.
+Development Host. The logic is kept in modules that don't import
+`vscode` (`agentctl.ts`, `types.ts`, `present.ts`, `alerts.ts`, `notes.ts`,
+`guestfs.ts`, `folders.ts`), so the unit tests run under plain Node; the
+rest is VS Code wiring: `extension.ts` (activation and commands),
+`wizard.ts` (create), `network.ts`, `terminals.ts`, `trees.ts`,
+`sandboxfiles.ts`, `reviewnotes.ts`, `settings.ts` and `ui.ts`.

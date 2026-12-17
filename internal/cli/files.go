@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/apomonosi/sandboxing/internal/provider"
+	"github.com/apomonosi/sandboxing/internal/review"
 )
 
 // `agentctl files` lets the host look at and edit files inside a running
@@ -63,7 +64,7 @@ const typeOfFn = `typeof() {
 // line-based format).
 const lsScript = typeOfFn + `d=$1
 case $d in "~") d=$HOME ;; "~/"*) d=$HOME/${d#"~/"} ;; esac
-cd -- "$d" 2>/dev/null || { [ -e "$d" ] && echo "$d isn't a folder you can open" >&2 || echo "$d doesn't exist" >&2; exit 3; }
+cd -- "$d" 2>/dev/null || { [ -e "$d" ] || { echo "$d doesn't exist" >&2; exit 4; }; echo "$d isn't a folder you can open" >&2; exit 3; }
 printf 'agentctl-ls-v1\0%s\0' "$PWD"
 set --
 for f in * .[!.]* ..?*; do
@@ -220,7 +221,7 @@ func runFilesScript(cmd *cobra.Command, p provider.Provider, name, script, marke
 		return nil, err
 	}
 	if code != 0 {
-		msg := strings.TrimSpace(sanitizeText(errb.buf.String()))
+		msg := strings.TrimSpace(review.Sanitize(errb.buf.String()))
 		if msg == "" {
 			msg = fmt.Sprintf("exit status %d", code)
 		}
@@ -264,23 +265,6 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	return c.buf.Write(p)
-}
-
-// sanitizeText shows control characters other than newline and tab
-// escaped, and invalid UTF-8 as U+FFFD.
-func sanitizeText(s string) string {
-	var b strings.Builder
-	for _, r := range strings.ToValidUTF8(s, "\uFFFD") {
-		switch {
-		case r == '\n' || r == '\t':
-			b.WriteRune(r)
-		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
-			fmt.Fprintf(&b, "\\x%02x", r)
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
 }
 
 func parseSizeMTime(s string) (int64, int64, bool) {
@@ -425,7 +409,7 @@ sandbox.`,
 			}
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 0, 2, ' ', 0)
 			for _, e := range entries {
-				n := sanitizeText(e.Name)
+				n := review.Sanitize(e.Name)
 				if e.Type == "dir" || e.Type == "link-dir" {
 					n += "/"
 				}
@@ -467,10 +451,10 @@ sandbox.`,
 				return writeJSON(cmd.OutOrStdout(), st)
 			}
 			if !st.Exists {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s: nothing there\n", sanitizeText(pth))
+				fmt.Fprintf(cmd.OutOrStdout(), "%s: nothing there\n", review.Sanitize(pth))
 				return nil
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "%s: %s, %d bytes\n", sanitizeText(pth), st.Type, st.Size)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s: %s, %d bytes\n", review.Sanitize(pth), st.Type, st.Size)
 			return nil
 		},
 	}
@@ -585,7 +569,7 @@ with grep -r. Binary files are skipped. At most %d matches.`, maxGrepMatches),
 				return writeJSON(cmd.OutOrStdout(), res)
 			}
 			for _, m := range res.Matches {
-				fmt.Fprintf(cmd.OutOrStdout(), "%s:%d:%s\n", sanitizeText(m.Path), m.Line, sanitizeText(m.Text))
+				fmt.Fprintf(cmd.OutOrStdout(), "%s:%d:%s\n", review.Sanitize(m.Path), m.Line, review.Sanitize(m.Text))
 			}
 			if res.Truncated {
 				fmt.Fprintf(cmd.ErrOrStderr(), "agentctl: showing the first %d matches\n", maxGrepMatches)

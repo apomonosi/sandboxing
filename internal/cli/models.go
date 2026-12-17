@@ -35,14 +35,6 @@ var harnesses = []harness{
 // configured models, for any other tool or script to read.
 const neutralModelsPath = ".agentctl/models.json"
 
-func harnessNames() []string {
-	var n []string
-	for _, h := range harnesses {
-		n = append(n, h.Name)
-	}
-	return n
-}
-
 // resolvedProvider is a provider with its models found.
 type resolvedProvider struct {
 	profile.ModelProvider
@@ -492,16 +484,6 @@ func renderSync(w io.Writer, res syncResult) {
 			fmt.Fprintf(w, "agentctl: models: ~/%s%s: %s\n", f.Path, who, f.Note)
 		}
 	}
-}
-
-// autoSyncModels runs a sync when the sandbox has model providers, for
-// start and `secret set`; it only reports.
-func autoSyncModels(ctx context.Context, w io.Writer, p provider.Provider, name string) {
-	rec, err := loadRecord(name)
-	if err != nil || len(rec.ModelProviders) == 0 {
-		return
-	}
-	renderSync(w, syncModels(ctx, p, name, rec))
 }
 
 func newModelsCmd() *cobra.Command {

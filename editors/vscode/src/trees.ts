@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { Agentctl } from "./agentctl";
 import * as path from "node:path";
 import { displaySafe, fileBadge, instanceDescription, instanceTooltip, NextStep, nextStep, orderFiles, taskFlow, TaskStage, taskStage, taskSummary } from "./present";
+import { REVIEW_MOUNT } from "./guestfs";
 import { ChangesListing, Commit, FileChange, Instance, Mount, Task } from "./types";
 
 /** The scheme of a changed file's resourceUri: only for its badge. */
@@ -39,7 +40,7 @@ function toItem(n: Node): vscode.TreeItem {
     }
     case "mount": {
       const m = n.mount;
-      const review = n.inst.mode === "review" && m.guest_path === "/mnt/agentctl/review";
+      const review = n.inst.mode === "review" && m.guest_path === REVIEW_MOUNT;
       // The folder's name first, as the Explorer shows it; the path and
       // what the sandbox may do there after it.
       const it = new vscode.TreeItem(displaySafe(path.basename(m.host_path) || m.host_path), vscode.TreeItemCollapsibleState.None);

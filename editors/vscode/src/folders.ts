@@ -53,14 +53,3 @@ export function folderProblem(dir: string, project: string | undefined, writable
   return undefined;
 }
 
-/**
- * Files an agent may write that run code when you open them on your
- * machine, though they look like data: ParaView state and Python, shell
- * scripts, macOS launchers. Shown with a warning in a writable data
- * folder; opening them is your call, after reading them.
- */
-export const RUNNABLE_EXTENSIONS = [".pvsm", ".py", ".pvpython", ".sh", ".bash", ".zsh", ".command", ".app", ".tool", ".fvx", ".scr"];
-
-export function isRunnable(file: string): boolean {
-  return RUNNABLE_EXTENSIONS.includes(path.extname(file).toLowerCase());
-}

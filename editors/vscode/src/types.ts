@@ -217,6 +217,29 @@ function arr<T>(o: Obj, k: string, what: string, each: (v: unknown, what: string
   return v.map((x, i) => each(x, `${what}.${k}[${i}]`));
 }
 
+function numItem(v: unknown, what: string): number {
+  if (typeof v !== "number") {
+    throw new SchemaError(`${what} isn't a number`);
+  }
+  return v;
+}
+
+/** A published port, as network show and create --plan list them. */
+function portMap(v: unknown, what: string): { host: number; guest: number; protocol: string } {
+  const o = obj(v, what);
+  return { host: num(o, "host", what), guest: num(o, "guest", what), protocol: str(o, "protocol", what) };
+}
+
+/** A document's top object, checked to be schemaVersion 1. */
+function versioned(v: unknown, what: string): Obj {
+  const o = obj(v, what);
+  const schemaVersion = num(o, "schemaVersion", what);
+  if (schemaVersion !== 1) {
+    throw new SchemaError(`${what} schemaVersion ${schemaVersion}`);
+  }
+  return o;
+}
+
 function strItem(v: unknown, what: string): string {
   if (typeof v !== "string") {
     throw new SchemaError(`${what} isn't a string`);
@@ -264,13 +287,9 @@ function optArr(o: Obj, k: string, what: string): string[] | undefined {
 }
 
 export function parseModelsSync(v: unknown): ModelsSync {
-  const o = obj(v, "sync");
-  const schemaVersion = num(o, "schemaVersion", "sync");
-  if (schemaVersion !== 1) {
-    throw new SchemaError(`models sync schemaVersion ${schemaVersion}`);
-  }
+  const o = versioned(v, "sync");
   return {
-    schemaVersion,
+    schemaVersion: 1,
     sandbox: str(o, "sandbox", "sync"),
     providers: arr(o, "providers", "sync", (p, w) => {
       const po = obj(p, w);
@@ -296,13 +315,9 @@ function secretDecl(v: unknown, what: string): SecretDecl {
 }
 
 export function parseSecretListing(v: unknown): SecretListing {
-  const o = obj(v, "secrets");
-  const schemaVersion = num(o, "schemaVersion", "secrets");
-  if (schemaVersion !== 1) {
-    throw new SchemaError(`secret list schemaVersion ${schemaVersion}`);
-  }
+  const o = versioned(v, "secrets");
   return {
-    schemaVersion,
+    schemaVersion: 1,
     sandbox: str(o, "sandbox", "secrets"),
     running: bool(o, "running", "secrets"),
     secrets: arr(o, "secrets", "secrets", (x, w) => {
@@ -352,13 +367,9 @@ function parseTask(v: unknown, what: string): Task {
 }
 
 export function parseImageSuggestions(v: unknown): ImageSuggestions {
-  const o = obj(v, "images");
-  const schemaVersion = num(o, "schemaVersion", "images");
-  if (schemaVersion !== 1) {
-    throw new SchemaError(`image suggest schemaVersion ${schemaVersion}`);
-  }
+  const o = versioned(v, "images");
   return {
-    schemaVersion,
+    schemaVersion: 1,
     provider: str(o, "provider", "images"),
     images: arr(o, "images", "images", (m, w) => {
       const mo = obj(m, w);
@@ -375,13 +386,9 @@ export function parseImageSuggestions(v: unknown): ImageSuggestions {
 }
 
 export function parseChangesListing(v: unknown): ChangesListing {
-  const o = obj(v, "changes");
-  const schemaVersion = num(o, "schemaVersion", "changes");
-  if (schemaVersion !== 1) {
-    throw new SchemaError(`changes list schemaVersion ${schemaVersion}`);
-  }
+  const o = versioned(v, "changes");
   return {
-    schemaVersion,
+    schemaVersion: 1,
     sandbox: str(o, "sandbox", "changes"),
     project: str(o, "project", "changes"),
     repo: str(o, "repo", "changes"),
@@ -391,15 +398,11 @@ export function parseChangesListing(v: unknown): ChangesListing {
 }
 
 export function parseCreatePlan(v: unknown): CreatePlan {
-  const o = obj(v, "plan");
-  const schemaVersion = num(o, "schemaVersion", "plan");
-  if (schemaVersion !== 1) {
-    throw new SchemaError(`create --plan schemaVersion ${schemaVersion}`);
-  }
+  const o = versioned(v, "plan");
   const net = obj(o.network, "plan.network");
   const res = o.resources === undefined ? {} : obj(o.resources, "plan.resources");
   return {
-    schemaVersion,
+    schemaVersion: 1,
     name: str(o, "name", "plan"),
     provider: str(o, "provider", "plan"),
     image: str(o, "image", "plan"),
@@ -413,20 +416,12 @@ export function parseCreatePlan(v: unknown): CreatePlan {
         const ro = obj(r, w);
         return {
           domain: str(ro, "domain", w),
-          ports: arr(ro, "ports", w, (p, pw) => {
-            if (typeof p !== "number") {
-              throw new SchemaError(`${pw} isn't a number`);
-            }
-            return p;
-          }),
+          ports: arr(ro, "ports", w, numItem),
           lan: bool(ro, "lan", w),
           source: str(ro, "source", w),
         };
       }),
-      ports: arr(net, "ports", "plan.network", (p, w) => {
-        const po = obj(p, w);
-        return { host: num(po, "host", w), guest: num(po, "guest", w), protocol: str(po, "protocol", w) };
-      }),
+      ports: arr(net, "ports", "plan.network", portMap),
       deny: arr(net, "deny", "plan.network", strItem),
       dropped: arr(net, "dropped", "plan.network", (d, w) => {
         const dobj = obj(d, w);
@@ -487,12 +482,7 @@ export function parsePresets(v: unknown): Preset[] {
         const ro = obj(r, rw);
         return {
           domain: str(ro, "domain", rw),
-          ports: arr(ro, "ports", rw, (p, pw) => {
-            if (typeof p !== "number") {
-              throw new SchemaError(`${pw} isn't a number`);
-            }
-            return p;
-          }),
+          ports: arr(ro, "ports", rw, numItem),
         };
       }),
     };
@@ -531,31 +521,19 @@ function parseRule(v: unknown, what: string): NetworkRule {
   const o = obj(v, what);
   return {
     domain: str(o, "domain", what),
-    ports: arr(o, "ports", what, (p, pw) => {
-      if (typeof p !== "number") {
-        throw new SchemaError(`${pw} isn't a number`);
-      }
-      return p;
-    }),
+    ports: arr(o, "ports", what, numItem),
     lan: bool(o, "lan", what),
   };
 }
 
 export function parseNetworkDoc(v: unknown): NetworkPolicyDoc {
-  const o = obj(v, "network");
-  const schemaVersion = num(o, "schemaVersion", "network");
-  if (schemaVersion !== 1) {
-    throw new SchemaError(`network schemaVersion ${schemaVersion}`);
-  }
+  const o = versioned(v, "network");
   return {
-    schemaVersion,
+    schemaVersion: 1,
     name: str(o, "name", "network"),
     denyLAN: bool(o, "denyLAN", "network"),
     allow: arr(o, "allow", "network", parseRule),
-    ports: arr(o, "ports", "network", (p, w) => {
-      const po = obj(p, w);
-      return { host: num(po, "host", w), guest: num(po, "guest", w), protocol: str(po, "protocol", w) };
-    }),
+    ports: arr(o, "ports", "network", portMap),
     added: arr(o, "added", "network", parseRule),
     removed: arr(o, "removed", "network", parseRule),
     applied: bool(o, "applied", "network"),
@@ -622,15 +600,6 @@ function absGuestPath(o: Obj, k: string, what: string): string {
   return p;
 }
 
-function filesHeader(v: unknown, what: string): Obj {
-  const o = obj(v, what);
-  const schemaVersion = num(o, "schemaVersion", what);
-  if (schemaVersion !== 1) {
-    throw new SchemaError(`${what} schemaVersion ${schemaVersion}`);
-  }
-  return o;
-}
-
 /** One name in a folder: never empty, ".", ".." or holding a "/". */
 function entryName(o: Obj, what: string): string {
   const n = str(o, "name", what);
@@ -641,7 +610,7 @@ function entryName(o: Obj, what: string): string {
 }
 
 export function parseGuestListing(v: unknown): GuestListing {
-  const o = filesHeader(v, "files ls");
+  const o = versioned(v, "files ls");
   return {
     sandbox: str(o, "sandbox", "files ls"),
     path: absGuestPath(o, "path", "files ls"),
@@ -653,7 +622,7 @@ export function parseGuestListing(v: unknown): GuestListing {
 }
 
 export function parseGuestStat(v: unknown): GuestStat {
-  const o = filesHeader(v, "files stat");
+  const o = versioned(v, "files stat");
   const exists = bool(o, "exists", "files stat");
   return {
     sandbox: str(o, "sandbox", "files stat"),
@@ -666,7 +635,7 @@ export function parseGuestStat(v: unknown): GuestStat {
 }
 
 export function parseGuestSearch(v: unknown): GuestSearch {
-  const o = filesHeader(v, "files grep");
+  const o = versioned(v, "files grep");
   return {
     sandbox: str(o, "sandbox", "files grep"),
     path: absGuestPath(o, "path", "files grep"),

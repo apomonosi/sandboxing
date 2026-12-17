@@ -1,8 +1,10 @@
-# VS Code Integration — Design Notes (Plan, Not Yet Implemented)
+# VS Code Integration — Design Notes
 
-**Status:** Plan only. Nothing here is built. Phase 0 is a set of spikes
-whose results decide whether Phases 1–3 go ahead as written; the open
-questions at the bottom must be settled first.
+**Status:** Phases 0–2 are built: the CLI side in `internal/review`,
+`internal/cli` and `internal/termfilter`, the extension in
+`editors/vscode/` (see `docs/user/vscode.md`). Phase 3 (distribution,
+chat panel) is not started. The phase status notes below are as of
+2026-12-16 and kept as the record of what was decided.
 
 ## Goal
 
@@ -298,8 +300,8 @@ against a real Incus or Lima VM yet (no `/dev/kvm` in this environment).
   is used only when the command gets a terminal. Windows: wrapped streams
   and no pty, so no interactive terminal there until the Hyper-V backend
   is real.
-- Not done: a versioned JSON schema for `list` and `status` (only
-  `changes list` has one). Needed before the extension reads them.
+- Later done: `agentctl version` reports the `jsonSchema` the `list` and
+  `status` JSON follow, and the extension checks it.
 
 ### Phase 2 — the extension (`editors/vscode/` in this repo, TypeScript)
 

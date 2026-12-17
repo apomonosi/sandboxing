@@ -130,9 +130,20 @@ export class Agentctl {
 
   /**
    * Runs agentctl with args. input, when given, is its stdin: how a
-   * secret reaches agentctl, never through argv.
+   * secret reaches agentctl, never through argv. stdin is closed either
+   * way, so a command that would prompt fails instead of waiting.
    */
-  run(args: readonly string[], input?: string | Uint8Array): Promise<RunResult> {
+  async run(args: readonly string[], input?: string | Uint8Array): Promise<RunResult> {
+    const { stdout, stderr } = await this.exec(args, input);
+    return { stdout: stdout.toString("utf8"), stderr };
+  }
+
+  /** Runs agentctl and returns its stdout as bytes: for file content. */
+  async runBytes(args: readonly string[]): Promise<Buffer> {
+    return (await this.exec(args)).stdout;
+  }
+
+  private exec(args: readonly string[], input?: string | Uint8Array): Promise<{ stdout: Buffer; stderr: string }> {
     const argv = this.argv(args);
     return new Promise((resolve, reject) => {
       const child = execFile(
@@ -143,9 +154,10 @@ export class Agentctl {
           windowsHide: true,
           maxBuffer: MAX_BUFFER,
           timeout: this.opts.timeoutMs ?? 10 * 60 * 1000,
-          encoding: "utf8",
+          encoding: "buffer",
         },
-        (err, stdout, stderr) => {
+        (err, stdout, stderrBytes) => {
+          const stderr = stderrBytes.toString("utf8");
           if (err) {
             const code = typeof err.code === "number" ? err.code : null;
             const enoent = (err as NodeJS.ErrnoException).code === "ENOENT";
@@ -158,30 +170,8 @@ export class Agentctl {
           resolve({ stdout, stderr });
         },
       );
-      if (input !== undefined) {
-        child.stdin?.end(input);
-      }
-    });
-  }
-
-  /** Runs agentctl and returns its stdout as bytes: for file content. */
-  runBytes(args: readonly string[]): Promise<Buffer> {
-    const argv = this.argv(args);
-    return new Promise((resolve, reject) => {
-      execFile(
-        this.opts.bin,
-        argv,
-        { shell: false, windowsHide: true, maxBuffer: MAX_BUFFER, timeout: this.opts.timeoutMs ?? 10 * 60 * 1000, encoding: "buffer" },
-        (err, stdout, stderr) => {
-          if (err) {
-            const code = typeof err.code === "number" ? err.code : null;
-            const text = stderr.toString("utf8");
-            reject(new AgentctlError(firstLines(text) || err.message, argv, code, text));
-            return;
-          }
-          resolve(stdout);
-        },
-      );
+      child.stdin?.on("error", () => undefined); // the child may exit without reading it
+      child.stdin?.end(input);
     });
   }
 
@@ -191,7 +181,7 @@ export class Agentctl {
     try {
       v = JSON.parse(stdout);
     } catch {
-      throw new AgentctlError(`agentctl ${args[0]} printed something that isn't JSON`, args, 0, stdout.slice(0, 500));
+      throw new AgentctlError(`agentctl ${args[0]} printed something that isn't JSON`, this.argv(args), 0, stdout.slice(0, 500));
     }
     return parse(v);
   }

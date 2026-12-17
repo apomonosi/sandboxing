@@ -5,7 +5,13 @@ import { test } from "node:test";
 
 const root = path.join(__dirname, "..", "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
-const source = fs.readFileSync(path.join(root, "src", "extension.ts"), "utf8");
+// Every source file but the tests, as one text: what registers commands
+// and stores secrets is spread over several modules.
+const source = fs
+  .readdirSync(path.join(root, "src"))
+  .filter((f) => f.endsWith(".ts"))
+  .map((f) => fs.readFileSync(path.join(root, "src", f), "utf8"))
+  .join("\n");
 
 test("manifest: every command is declared, registered and in the palette's category", () => {
   const declared = new Set<string>(pkg.contributes.commands.map((c: { command: string }) => c.command));

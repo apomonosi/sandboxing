@@ -259,11 +259,9 @@ func renderGuide(in guideInput) string {
 		p("lists their models; the user refreshes them with `agentctl models sync %s`.", in.name)
 		p("")
 		for _, mp := range in.rec.ModelProviders {
-			label := mp.ID
+			label := "`" + mp.ID + "`"
 			if mp.Name != "" {
-				label = mp.Name + " (`" + mp.ID + "`)"
-			} else {
-				label = "`" + mp.ID + "`"
+				label = mp.Name + " (" + label + ")"
 			}
 			p("- %s at %s", label, mp.BaseURL)
 		}

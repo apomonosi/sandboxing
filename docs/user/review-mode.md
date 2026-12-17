@@ -154,7 +154,8 @@ What a fetch *can* carry is file content that becomes dangerous once you
 check it out: editor settings, `.envrc`, `.gitattributes`, CI workflows.
 These are **protected paths** (the built-in list is in the
 [profile schema](../reference/profile-schema.md#protectedpaths); a profile
-adds more with `mountPolicy.protectedPaths`). `changes list` marks them,
+adds more with `mountPolicy.protectedPaths`, and the sandbox's own
+profiles' paths are kept with it when it's created). `changes list` marks them,
 `changes fetch` warns about them, and `changes merge` and `changes apply`
 refuse them unless you pass `--allow-protected` after reviewing them. The
 check before a merge is made by your own git on the fetched commits, not

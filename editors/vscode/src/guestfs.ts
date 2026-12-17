@@ -8,6 +8,9 @@ import { GuestEntry, GuestFileType, Instance, ChangesListing } from "./types";
 /** The URI scheme of a file inside a sandbox: agentctl-sandbox://<sandbox>/<path>. */
 export const SANDBOX_SCHEME = "agentctl-sandbox";
 
+/** The guest path a review sandbox's project is mounted at, read-only. */
+export const REVIEW_MOUNT = "/mnt/agentctl/review";
+
 /** The most entries one folder shows; the rest are summed up in one line. */
 export const MAX_ENTRIES = 2000;
 

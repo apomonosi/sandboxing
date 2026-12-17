@@ -37,11 +37,15 @@ type sandboxRecord struct {
 	// PiPackagesInstalled those agentctl has installed so far.
 	PiPackages          []string `json:"piPackages,omitempty"`
 	PiPackagesInstalled []string `json:"piPackagesInstalled,omitempty"`
+	// ProtectedPaths are the profiles' own mountPolicy.protectedPaths:
+	// review mode's changes commands flag them on top of the built-in
+	// ones, whichever --profile they are run with.
+	ProtectedPaths []string `json:"protectedPaths,omitempty"`
 }
 
 // empty reports whether the record holds nothing worth keeping.
 func (r sandboxRecord) empty() bool {
-	return len(r.Files) == 0 && len(r.Secrets) == 0 && len(r.Deny) == 0 && r.Agents == nil && len(r.ModelProviders) == 0 && len(r.PiPackages) == 0
+	return len(r.Files) == 0 && len(r.Secrets) == 0 && len(r.Deny) == 0 && r.Agents == nil && len(r.ModelProviders) == 0 && len(r.PiPackages) == 0 && len(r.ProtectedPaths) == 0
 }
 
 type recordFile struct {
@@ -124,6 +128,7 @@ func recordFromPolicy(policy profile.Policy) (sandboxRecord, error) {
 		Deny:           policy.Network.DeniedHosts(),
 		ModelProviders: policy.ModelProviders,
 		PiPackages:     append([]string(nil), policy.Agents.PiPackages...),
+		ProtectedPaths: append([]string(nil), policy.MountPolicy.ProtectedPaths...),
 	}
 	if policy.Agents.Restricted() {
 		a := append([]string{}, policy.Agents.Allowed...)

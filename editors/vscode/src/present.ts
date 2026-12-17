@@ -218,8 +218,6 @@ export function branchName(listing: { hostBranch?: string }): string {
   return listing.hostBranch ? `your branch ${displaySafe(listing.hostBranch)}` : "your detached HEAD";
 }
 
-/** taskFlow explains where a task's work lives and how it reaches the
- *  host's branch. */
 /** The task's progress as one line: committed → fetched → merged. */
 export function progressLine(task: Task): string {
   const st = taskStage(task);
@@ -229,6 +227,7 @@ export function progressLine(task: Task): string {
   return `${done(committed)} committed (${task.commits.length})  →  ${done(fetched)} fetched  →  ${done(st === "merged")} merged`;
 }
 
+/** Where a task's work lives and how it reaches the host's branch. */
 export function taskFlow(listing: { sandbox: string; hostBranch?: string }, task: Task): string {
   const lines = [
     progressLine(task),

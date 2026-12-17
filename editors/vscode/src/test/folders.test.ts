@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
-import { folderProblem, gitRepoOf, isRunnable } from "../folders";
+import { folderProblem, gitRepoOf } from "../folders";
 
 test("folderProblem", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "folders-"));
@@ -24,11 +24,4 @@ test("folderProblem", () => {
   assert.equal(folderProblem(path.join(otherRepo, "out"), project, false), undefined);
   assert.match(folderProblem("rel/dir", project, false) ?? "", /absolute/);
   assert.equal(gitRepoOf(path.join(otherRepo, "out")), otherRepo);
-});
-
-test("isRunnable", () => {
-  assert.ok(isRunnable("/s/state.PVSM"));
-  assert.ok(isRunnable("/s/post.py"));
-  assert.ok(!isRunnable("/s/flow.vtu"));
-  assert.ok(!isRunnable("/s/case.cgns"));
 });

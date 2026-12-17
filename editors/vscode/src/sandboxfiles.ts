@@ -13,6 +13,7 @@ import { Agentctl, AgentctlError } from "./agentctl";
 import {
   FilesRoot,
   MAX_ENTRIES,
+  REVIEW_MOUNT,
   SANDBOX_SCHEME,
   filesRoots,
   guestErrorKind,
@@ -23,8 +24,6 @@ import {
 } from "./guestfs";
 import { displaySafe } from "./present";
 import { ChangesListing, GuestFileType, Instance } from "./types";
-
-const REVIEW_MOUNT = "/mnt/agentctl/review";
 
 export function sandboxUri(sandbox: string, path: string): vscode.Uri {
   return vscode.Uri.from({ scheme: SANDBOX_SCHEME, authority: sandbox, path });
@@ -110,15 +109,12 @@ export class SandboxFS implements vscode.FileSystemProvider {
 
   async writeFile(uri: vscode.Uri, content: Uint8Array, opts: { create: boolean; overwrite: boolean }): Promise<void> {
     const c = this.client();
-    let exists: boolean;
-    try {
-      const st = await c.filesStat(uri.authority, uri.path);
-      if (st.exists && isDirType(st.type)) {
-        throw vscode.FileSystemError.FileIsADirectory(uri);
-      }
-      exists = st.exists;
-    } catch (e) {
-      throw e instanceof vscode.FileSystemError ? e : fsError(e, uri);
+    const st = await c.filesStat(uri.authority, uri.path).catch((e: unknown) => {
+      throw fsError(e, uri);
+    });
+    const exists = st.exists;
+    if (exists && isDirType(st.type)) {
+      throw vscode.FileSystemError.FileIsADirectory(uri);
     }
     if (!exists && !opts.create) {
       throw vscode.FileSystemError.FileNotFound(uri);
@@ -232,10 +228,10 @@ export class SandboxFilesTree implements vscode.TreeDataProvider<FNode> {
   ) {}
 
   /** Picks up started, stopped and new sandboxes and tasks; leaves open folders alone otherwise. */
-  update(): void {
+  update(force = false): void {
     const roots = filesRoots(this.instances(), this.listings(), REVIEW_MOUNT);
     const sig = JSON.stringify([...roots.entries()]);
-    if (sig === this.signature) {
+    if (sig === this.signature && !force) {
       return;
     }
     this.roots = roots;
@@ -248,10 +244,9 @@ export class SandboxFilesTree implements vscode.TreeDataProvider<FNode> {
     this.changedEmitter.fire(undefined);
   }
 
+  /** Reloads every open folder. */
   refresh(): void {
-    this.roots = filesRoots(this.instances(), this.listings(), REVIEW_MOUNT);
-    this.signature = JSON.stringify([...this.roots.entries()]);
-    this.changedEmitter.fire(undefined);
+    this.update(true);
   }
 
   /** Every starting folder, for a search started from the palette. */
