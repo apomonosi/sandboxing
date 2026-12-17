@@ -168,3 +168,48 @@ func FuzzFilter(f *testing.F) {
 		}
 	})
 }
+
+func TestFilter_Notify(t *testing.T) {
+	tests := []struct {
+		name, in, out string
+		want          []Notice
+	}{
+		{"bell passes and is reported", "a" + BEL + "b", "a" + BEL + "b", []Notice{{Kind: "bell"}}},
+		{"BEL ending an OSC is no bell", ESC + "]0;title" + BEL, ESC + "]0;title" + BEL, nil},
+		{"OSC 9", ESC + "]9;Claude needs your permission" + BEL, "", []Notice{{"osc9", "Claude needs your permission"}}},
+		{"OSC 9 with ST", ESC + "]9;done" + ST, "", []Notice{{"osc9", "done"}}},
+		{"OSC 9 progress is no notice", ESC + "]9;4;1;50" + BEL, ESC + "]9;4;1;50" + BEL, nil},
+		{"OSC 777", ESC + "]777;notify;pi;waiting for input" + ST, "", []Notice{{"osc777", "pi: waiting for input"}}},
+		{"OSC 777 other", ESC + "]777;preexec" + ST, "", nil},
+		{"OSC 99", ESC + "]99;i=1:d=0;Task finished" + ST, "", []Notice{{"osc99", "Task finished"}}},
+		{"C1 OSC 9", OSC8 + "9;hi" + ST8, "", []Notice{{"osc9", "hi"}}},
+		{"clipboard is no notice", ESC + "]52;c;aGk=" + BEL, "", nil},
+	}
+	for _, tt := range tests {
+		for _, bytewise := range []bool{false, true} {
+			var b bytes.Buffer
+			var got []Notice
+			f := New(&b)
+			f.Notify = func(n Notice) { got = append(got, n) }
+			if bytewise {
+				for i := 0; i < len(tt.in); i++ {
+					f.Write([]byte{tt.in[i]})
+				}
+			} else {
+				f.Write([]byte(tt.in))
+			}
+			if b.String() != tt.out {
+				t.Errorf("%s (bytewise %v): output %q, want %q", tt.name, bytewise, b.String(), tt.out)
+			}
+			if len(got) != len(tt.want) {
+				t.Errorf("%s (bytewise %v): notices %q, want %q", tt.name, bytewise, got, tt.want)
+				continue
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Errorf("%s (bytewise %v): notice %q, want %q", tt.name, bytewise, got[i], tt.want[i])
+				}
+			}
+		}
+	}
+}

@@ -53,6 +53,19 @@ type Writer struct {
 	overflow   bool
 	out        bytes.Buffer
 	DroppedOSC int // count of OSC sequences dropped, for tests and diagnostics
+
+	// Notify, if set, is told of each notification the program asks the
+	// terminal to post: a bell, or OSC 9, 99 or 777. The OSC sequences are
+	// still dropped from the output and the bell still passes; Notify only
+	// lets agentctl pass the request on in a form it controls. Text is
+	// exactly what the sandbox sent: the receiver must clean it.
+	Notify func(Notice)
+}
+
+// Notice is one notification a program in the sandbox asked for.
+type Notice struct {
+	Kind string // "bell", "osc9", "osc99" or "osc777"
+	Text string // the message, raw; empty for a bell
 }
 
 // New returns a Writer that filters into w.
@@ -83,6 +96,9 @@ func (f *Writer) step(b byte) {
 			f.st = esc
 		case 0xc2:
 			f.st = c2
+		case 0x07:
+			f.out.WriteByte(b)
+			f.notify(Notice{Kind: "bell"})
 		default:
 			f.out.WriteByte(b)
 		}
@@ -222,6 +238,11 @@ func (f *Writer) dropOSC() {
 func (f *Writer) endOSC(term []byte) {
 	f.st = ground
 	if f.overflow || !allowedOSC(f.payload) {
+		if !f.overflow {
+			if n, ok := noticeOSC(f.payload); ok {
+				f.notify(n)
+			}
+		}
 		f.dropOSC()
 		return
 	}
@@ -255,4 +276,49 @@ func allowedOSC(payload []byte) bool {
 		return bytes.HasPrefix(rest, []byte("4;"))
 	}
 	return false
+}
+
+func (f *Writer) notify(n Notice) {
+	if f.Notify != nil {
+		f.Notify(n)
+	}
+}
+
+// noticeOSC recognises the OSC sequences terminals turn into desktop
+// notifications: 9;text (iTerm2, Windows Terminal; not 9;4; progress),
+// 777;notify;title;body (urxvt, foot, Ghostty) and 99;metadata;text
+// (kitty).
+func noticeOSC(payload []byte) (Notice, bool) {
+	num, rest, ok := bytes.Cut(payload, []byte{';'})
+	if !ok {
+		return Notice{}, false
+	}
+	switch string(num) {
+	case "9":
+		if bytes.HasPrefix(rest, []byte("4;")) {
+			return Notice{}, false
+		}
+		return Notice{Kind: "osc9", Text: string(rest)}, true
+	case "777":
+		cmd, args, _ := bytes.Cut(rest, []byte{';'})
+		if string(cmd) != "notify" {
+			return Notice{}, false
+		}
+		title, body, _ := bytes.Cut(args, []byte{';'})
+		text := string(title)
+		if len(body) > 0 {
+			if text != "" {
+				text += ": "
+			}
+			text += string(body)
+		}
+		return Notice{Kind: "osc777", Text: text}, true
+	case "99":
+		_, text, ok := bytes.Cut(rest, []byte{';'})
+		if !ok {
+			return Notice{}, false
+		}
+		return Notice{Kind: "osc99", Text: string(text)}, true
+	}
+	return Notice{}, false
 }

@@ -400,15 +400,30 @@ export class Agentctl {
    * exec reads none of it. The command reaches the shell as positional
    * arguments and runs with exec "$@", so nothing is parsed as shell
    * source.
+   *
+   * notifyFile, when given, is a host file agentctl appends the agent's
+   * notifications to (exec --notify-file).
    */
-  agentTerminalArgs(name: string, worktree: string, command: readonly string[]): string[] {
+  agentTerminalArgs(name: string, worktree: string, command: readonly string[], notifyFile?: string): string[] {
     if (!worktree.startsWith("/")) {
       throw new Error(`task worktree ${JSON.stringify(worktree)} isn't an absolute guest path`);
     }
     if (command.length === 0) {
       throw new Error("no agent command configured");
     }
-    return this.argv(["exec", "--tty", `--workdir=${worktree}`, name, "--", ...loginShell, ...command]);
+    const notify = notifyFile ? [`--notify-file=${notifyFile}`] : [];
+    return this.argv(["exec", "--tty", `--workdir=${worktree}`, ...notify, name, "--", ...loginShell, ...command]);
+  }
+
+  private notifySupport?: Promise<boolean>;
+
+  /** Whether this agentctl has exec --notify-file: an older one would refuse the flag. */
+  supportsNotifyFile(): Promise<boolean> {
+    this.notifySupport ??= this.run(["exec", "--help"]).then(
+      (r) => r.stdout.includes("--notify-file"),
+      () => false,
+    );
+    return this.notifySupport;
   }
 
   shellArgs(name: string): string[] {

@@ -35,7 +35,7 @@ func shellRunE(cmd *cobra.Command, args []string) error {
 	}); handled {
 		return err
 	}
-	streams, err := guardTerminal(cmd, provider.TTYAuto)
+	streams, err := guardTerminal(cmd, provider.TTYAuto, nil)
 	if err != nil {
 		return err
 	}

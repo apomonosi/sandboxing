@@ -10,6 +10,7 @@ export interface Settings {
   allowPresets: string[];
   agentCommands: Record<string, string[]>;
   refreshSeconds: number;
+  agentAlerts: "all" | "messages" | "off";
 }
 
 const DEFAULT_AGENTS: Record<string, string[]> = {
@@ -37,6 +38,7 @@ export function readSettings(): Settings {
     allow: strings(userScopeValue(c.inspect<unknown>("allow"), [])),
     allowPresets: strings(userScopeValue(c.inspect<unknown>("allowPresets"), [])),
     agentCommands: checkAgents(agents),
+    agentAlerts: alertsSetting(userScopeValue(c.inspect<unknown>("agentAlerts"), "all")),
     refreshSeconds: Math.max(0, Number(userScopeValue(c.inspect<number>("refreshSeconds"), 15)) || 0),
   };
 }
@@ -66,6 +68,10 @@ function checkAgents(v: unknown): Record<string, string[]> {
     }
   }
   return Object.keys(out).length > 0 ? out : DEFAULT_AGENTS;
+}
+
+function alertsSetting(v: unknown): Settings["agentAlerts"] {
+  return v === "messages" || v === "off" ? v : "all";
 }
 
 function strings(v: unknown): string[] {

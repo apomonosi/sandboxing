@@ -2,7 +2,7 @@
   "name": "agentctl",
   "displayName": "agentctl: sandboxed coding agents",
   "description": "Run coding agents in agentctl VM sandboxes and review what they commit, from VS Code.",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "publisher": "apomonosi",
   "license": "MIT",
   "repository": {
@@ -103,6 +103,22 @@
           },
           "scope": "machine",
           "markdownDescription": "The command an agent terminal runs in the sandbox, per agent, as an argument list (no shell). User settings only."
+        },
+        "agentctl.agentAlerts": {
+          "type": "string",
+          "enum": [
+            "all",
+            "messages",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Notification messages (OSC 9, 99, 777) and the terminal bell",
+            "Notification messages only, not the bell",
+            "None"
+          ],
+          "default": "all",
+          "scope": "machine",
+          "markdownDescription": "Which of an agent terminal's notifications show as a VS Code notification and mark the task as needing you in Sandbox Changes. Not shown while you are looking at that terminal, and at most one per task every 30 seconds. User settings only."
         },
         "agentctl.refreshSeconds": {
           "type": "number",

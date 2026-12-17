@@ -32,18 +32,26 @@ type guardedStreams struct {
 // user's terminal, filtering on the way out; otherwise the output streams
 // are simply wrapped. Output that doesn't go to a terminal (a pipe, a
 // file) is passed through byte for byte: exec -T is meant for that.
-func guardTerminal(cmd *cobra.Command, mode provider.TTYMode) (guardedStreams, error) {
+//
+// notify, if not nil, is told of the notifications (a bell, OSC 9, 99,
+// 777) in output that is filtered.
+func guardTerminal(cmd *cobra.Command, mode provider.TTYMode, notify func(termfilter.Notice)) (guardedStreams, error) {
 	in, out, errOut := cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
 	outTerm, inTerm := terminalFile(out), terminalFile(in)
+	filter := func(w io.Writer) *termfilter.Writer {
+		f := termfilter.New(w)
+		f.Notify = notify
+		return f
+	}
 	if outTerm != nil && mode != provider.TTYDisable && (inTerm != nil || mode == provider.TTYForce) && ptySupported {
-		return startFilteredPTY(in, inTerm, outTerm)
+		return startFilteredPTY(in, inTerm, filter(outTerm), outTerm)
 	}
 	s := guardedStreams{stdin: in, stdout: out, stderr: errOut, close: func() {}}
 	if outTerm != nil {
-		s.stdout = termfilter.New(out)
+		s.stdout = filter(out)
 	}
 	if terminalFile(errOut) != nil {
-		s.stderr = termfilter.New(errOut)
+		s.stderr = filter(errOut)
 	}
 	return s, nil
 }

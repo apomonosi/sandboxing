@@ -3,10 +3,12 @@ package cli
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/apomonosi/sandboxing/internal/provider"
+	"github.com/apomonosi/sandboxing/internal/termfilter"
 )
 
 func newExecCmd() *cobra.Command {
@@ -56,7 +58,11 @@ func newExecCmd() *cobra.Command {
 				return err
 			}
 
-			streams, err := guardTerminal(cmd, tty)
+			var notify func(termfilter.Notice)
+			if path, _ := cmd.Flags().GetString("notify-file"); path != "" {
+				notify = (&fileNotifier{path: path, now: time.Now}).notify
+			}
+			streams, err := guardTerminal(cmd, tty, notify)
 			if err != nil {
 				return err
 			}
@@ -77,6 +83,7 @@ func newExecCmd() *cobra.Command {
 	addWorkdirFlag(cmd)
 	cmd.Flags().BoolP("tty", "t", false, "always give the command a terminal (default: only when agentctl's own input and output are terminals)")
 	cmd.Flags().BoolP("no-tty", "T", false, "never give the command a terminal, so its output arrives byte for byte")
+	cmd.Flags().String("notify-file", "", "append the notifications the command's terminal output asks for (bell, OSC 9/99/777) to this host file, one JSON line each; only output that goes to a terminal is read")
 	return cmd
 }
 

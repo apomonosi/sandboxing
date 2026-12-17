@@ -29,6 +29,14 @@ can't do either.
   `agent/<task>` in the sandbox and opens the agent's own interface in an
   editor tab, running in that task's worktree. One terminal per task; open
   as many tasks as you like in one sandbox.
+- **Needs-you alerts.** When an agent asks its terminal for attention (a
+  notification, or the bell) while you're looking elsewhere, VS Code shows
+  a notification with *Show Agent*, and the task gets a bell and "needs
+  you" in Sandbox Changes until you look at its terminal. At most one
+  notification per task every 30 seconds; `agentctl.agentAlerts` turns off
+  the bell or all of it. Agents differ in what they send: Claude Code
+  sends one when its `preferredNotifChannel` is `iterm2` or
+  `terminal_bell`, Codex with `tui.notifications` on.
 - **Sandbox Changes view.** Each task's commits, its changed files
   (protected paths first, marked with a shield; the others badged M, A, D
   or U as in Source Control), and the files it hasn't committed yet,
@@ -225,6 +233,7 @@ Set `agentctl.path` in your **user** settings if `agentctl` isn't on `PATH`.
 | `agentctl.allow` | none | Allow entries offered for every new sandbox, e.g. `["10.1.2.3:8000", "inference.corp.example.com:443"]` |
 | `agentctl.allowPresets` | none | Presets offered for every new sandbox, e.g. `["apt", "pypi"]` |
 | `agentctl.agentCommands` | `claude`, `codex`, … | The command an agent terminal runs, per agent, as an argument list |
+| `agentctl.agentAlerts` | `all` | Agent notifications to show: `all`, `messages` (not the bell) or `off` |
 | `agentctl.refreshSeconds` | `15` | Sandbox Changes refresh interval; `0` for manual |
 
 All of them are read from user settings only. A value in a workspace's
@@ -252,6 +261,9 @@ sandbox can do.
   agentctl's [escape-sequence filter](../admin/security-model.md#terminal-output):
   the sandbox can't read or write your clipboard through VS Code's
   terminal. Treat links it prints like links in an email.
+- **An agent's alert is only a message.** Its notifications reach VS Code
+  through a file agentctl writes, cut short, cleaned and rate-limited; the
+  extension shows the text and does nothing else with it.
 - **Sandbox files are read through agentctl, as the sandbox user.** The
   Sandbox Files view runs `agentctl files`, which reaches what the agent
   reaches and nothing on your machine; the files are never a workspace

@@ -12,7 +12,7 @@ export type Node =
   | { kind: "mount"; inst: Instance; mount: Mount }
   | { kind: "message"; text: string; icon: string }
   | { kind: "reviewSandbox"; inst: Instance; listing?: ChangesListing; error?: string }
-  | { kind: "task"; listing: ChangesListing; task: Task }
+  | { kind: "task"; listing: ChangesListing; task: Task; waiting?: boolean }
   | { kind: "next"; listing: ChangesListing; task: Task; step: NextStep }
   | { kind: "group"; listing: ChangesListing; task: Task; group: "commits" | "files" | "uncommitted" }
   | { kind: "commit"; commit: Commit }
@@ -96,6 +96,11 @@ function toItem(n: Node): vscode.TreeItem {
       it.description = taskSummary(n.task);
       it.tooltip = taskFlow(n.listing, n.task);
       it.iconPath = stageIcon(stage);
+      if (n.waiting) {
+        it.description = `needs you · ${it.description}`;
+        it.tooltip = `The agent asked for your attention.\n\n${it.tooltip}`;
+        it.iconPath = new vscode.ThemeIcon("bell-dot", new vscode.ThemeColor("notificationsWarningIcon.foreground"));
+      }
       it.contextValue = `review.task.${stage}`;
       return it;
     }
@@ -212,11 +217,18 @@ export class ChangesTree implements vscode.TreeDataProvider<Node> {
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changed.event;
   private roots: Node[] = [];
+  /** Whether a task's agent is waiting for you; set once the terminals exist. */
+  isWaiting: (sandbox: string, task: string) => boolean = () => false;
 
   constructor(
     private readonly client: () => Agentctl,
     private readonly instances: () => Instance[],
   ) {}
+
+  /** Redraws the view from what was last loaded. */
+  redraw(): void {
+    this.changed.fire();
+  }
 
   async reload(): Promise<void> {
     const review = this.instances().filter((i) => i.mode === "review" && i.status === "running");
@@ -263,7 +275,7 @@ export class ChangesTree implements vscode.TreeDataProvider<Node> {
         if (!n.listing || n.listing.tasks.length === 0) {
           return [{ kind: "message", text: "No tasks yet", icon: "info" }];
         }
-        return n.listing.tasks.map((task) => ({ kind: "task", listing: n.listing!, task }));
+        return n.listing.tasks.map((task) => ({ kind: "task", listing: n.listing!, task, waiting: this.isWaiting(n.listing!.sandbox, task.name) }));
       case "task": {
         const groups: Node[] = [{ kind: "next", listing: n.listing, task: n.task, step: nextStep(n.listing, n.task) }];
         if (n.task.commits.length > 0) {

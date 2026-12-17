@@ -189,6 +189,7 @@ test("agent terminal argv", () => {
     "claude",
     "--continue",
   ]);
+  assert.deepEqual(c.agentTerminalArgs("demo", "/w", ["pi"], "/s/n.jsonl").slice(0, 5), ["exec", "--tty", "--workdir=/w", "--notify-file=/s/n.jsonl", "demo"]);
   assert.throws(() => c.agentTerminalArgs("demo", "relative/dir", ["claude"]), /absolute/);
   assert.throws(() => c.agentTerminalArgs("demo", "/w", []), /no agent command/);
 });

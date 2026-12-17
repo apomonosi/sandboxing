@@ -12,6 +12,6 @@ import (
 // means a backend that wants a terminal doesn't get one.
 const ptySupported = false
 
-func startFilteredPTY(io.Reader, *os.File, *os.File) (guardedStreams, error) {
+func startFilteredPTY(io.Reader, *os.File, io.Writer, *os.File) (guardedStreams, error) {
 	return guardedStreams{}, errors.New("no pty support on this platform")
 }

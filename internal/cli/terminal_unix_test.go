@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/apomonosi/sandboxing/internal/provider"
+	"github.com/apomonosi/sandboxing/internal/termfilter"
 )
 
 // syncBuf collects what the fake user terminal receives.
@@ -76,7 +77,7 @@ func waitFor(t *testing.T, seen *syncBuf, want string) {
 // what the user types reaches it.
 func TestGuardTerminal_PTY(t *testing.T) {
 	cmd, master, seen := userTerminal(t, 33, 101)
-	streams, err := guardTerminal(cmd, provider.TTYAuto)
+	streams, err := guardTerminal(cmd, provider.TTYAuto, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +131,7 @@ func TestGuardTerminal_PTY(t *testing.T) {
 // to the user's terminal is filtered.
 func TestGuardTerminal_NoTTYStillFilters(t *testing.T) {
 	cmd, _, seen := userTerminal(t, 24, 80)
-	streams, err := guardTerminal(cmd, provider.TTYDisable)
+	streams, err := guardTerminal(cmd, provider.TTYDisable, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,12 +156,40 @@ func TestGuardTerminal_PipePassesThrough(t *testing.T) {
 	cmd.SetIn(strings.NewReader(""))
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
-	streams, err := guardTerminal(cmd, provider.TTYAuto)
+	streams, err := guardTerminal(cmd, provider.TTYAuto, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer streams.close()
 	if streams.stdout != io.Writer(&out) {
 		t.Errorf("stdout was wrapped: %T", streams.stdout)
+	}
+}
+
+// A notification in the backend's output reaches notify, and not the
+// user's terminal.
+func TestGuardTerminal_Notify(t *testing.T) {
+	cmd, _, seen := userTerminal(t, 24, 80)
+	got := make(chan termfilter.Notice, 4)
+	streams, err := guardTerminal(cmd, provider.TTYAuto, func(n termfilter.Notice) { got <- n })
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := provider.ExecRunner{}.RunStream(context.Background(), "sh", []string{"-c", `printf 'A\033]9;needs you\007B\n'`}, streams.stdin, streams.stdout, streams.stderr)
+	if err != nil || code != 0 {
+		t.Fatalf("code %d, err %v", code, err)
+	}
+	streams.close()
+	waitFor(t, seen, "AB")
+	select {
+	case n := <-got:
+		if n != (termfilter.Notice{Kind: "osc9", Text: "needs you"}) {
+			t.Errorf("notice %+v", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no notice")
+	}
+	if strings.Contains(seen.String(), "9;") {
+		t.Errorf("notification sequence reached the terminal: %q", seen.String())
 	}
 }

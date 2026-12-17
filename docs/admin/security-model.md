@@ -259,6 +259,15 @@ backend and your terminal so that it sees the output before your terminal
 does. Output redirected to a file or pipe is left alone: if you `cat` it
 to a terminal later, that's on you.
 
+Notifications (`OSC 9`, `OSC 99`, `OSC 777`) are dropped like the rest, so
+the sandbox can't post one through your terminal. `exec --notify-file`
+passes them on in a form agentctl controls instead: one JSON line each in
+a host file the caller named, with the text cut to 200 characters and
+stripped of control and formatting characters, at most one line a second,
+and nothing more once the file passes 256 KiB. The VS Code extension uses
+it to say an agent is waiting for you. The sandbox chooses the words, not
+what happens: the extension only shows them.
+
 Two things remain. A hyperlink the sandbox prints is a link someone else
 wrote: open it as you'd open one in an email. And a program you run
 *outside* agentctl that prints sandbox output (a CI log viewer, `git log`

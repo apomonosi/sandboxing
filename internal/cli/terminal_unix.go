@@ -14,7 +14,6 @@ import (
 	"golang.org/x/term"
 
 	"github.com/apomonosi/sandboxing/internal/provider"
-	"github.com/apomonosi/sandboxing/internal/termfilter"
 )
 
 const ptySupported = true
@@ -24,11 +23,11 @@ const ptySupported = true
 // the pty (an ssh control master, say) would otherwise keep it open.
 const drainTimeout = 2 * time.Second
 
-// startFilteredPTY opens a pty for the backend and copies its output,
-// filtered, to out. Keystrokes are forwarded, and the user's terminal is
-// put in raw mode, only once the backend has started (SessionTTY.Started).
+// startFilteredPTY opens a pty for the backend and copies its output to
+// filtered, a termfilter writing to out. Keystrokes are forwarded, and the
+// user's terminal is put in raw mode, only once the backend has started (SessionTTY.Started).
 // Window size changes on out are copied to the pty.
-func startFilteredPTY(in io.Reader, inTerm, out *os.File) (guardedStreams, error) {
+func startFilteredPTY(in io.Reader, inTerm *os.File, filtered io.Writer, out *os.File) (guardedStreams, error) {
 	master, slave, err := pty.Open()
 	if err != nil {
 		return guardedStreams{}, err
@@ -47,7 +46,7 @@ func startFilteredPTY(in io.Reader, inTerm, out *os.File) (guardedStreams, error
 
 	drained := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(termfilter.New(out), master)
+		_, _ = io.Copy(filtered, master)
 		close(drained)
 	}()
 
