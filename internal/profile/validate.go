@@ -46,6 +46,8 @@ func policyErrors(p Policy) []error {
 	errs = append(errs, validatePackages(p.Packages)...)
 	errs = append(errs, validateGuestFiles(p.Files)...)
 	errs = append(errs, validateSecrets(p.Secrets)...)
+	errs = append(errs, validateDeny(p.Network, p.Agents)...)
+	errs = append(errs, validateModelProviders(p.ModelProviders)...)
 	return errs
 }
 

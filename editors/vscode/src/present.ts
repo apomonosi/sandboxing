@@ -270,6 +270,12 @@ export function instanceTooltip(inst: Instance): string {
   for (const m of inst.mounts) {
     lines.push(`Mount: ${m.host_path} → ${m.guest_path} (${m.writable ? "WRITABLE" : "read-only"})`);
   }
+  if (inst.agents) {
+    lines.push(inst.agents.length > 0 ? `Agents allowed: only ${inst.agents.join(", ")}` : "Agents allowed: none");
+  }
+  if (inst.modelProviders.length > 0) {
+    lines.push(`Models from: ${inst.modelProviders.join(", ")} (Refresh Models to fetch the list again)`);
+  }
   if (inst.secrets.length > 0) {
     lines.push(`Secrets: ${inst.secrets.join(", ")} (Set Secret… to give or change one)`);
   }
@@ -329,6 +335,15 @@ export function formatPlan(plan: CreatePlan): string {
   }
   if (!plan.network.unrestricted) {
     out.push(plan.network.denyLAN ? "Local network: blocked." : "Local network: REACHABLE.");
+    if (plan.network.deny.length > 0) {
+      out.push(`Denied whatever adds them: ${plan.network.deny.length} host(s), e.g. ${plan.network.deny.slice(0, 3).join(", ")}.`);
+    }
+    for (const d of plan.network.dropped) {
+      out.push(`  Left out ${d.domain} (${sourceLabel(d.source)}): denied by ${d.deniedBy}.`);
+    }
+  }
+  if (plan.agents) {
+    out.push(plan.agents.length > 0 ? `Agents allowed: only ${plan.agents.join(", ")}.` : "Agents allowed: none.");
   }
   for (const p of plan.network.ports) {
     out.push(`Published port: host ${p.host} → sandbox ${p.guest}/${p.protocol}`);
@@ -347,8 +362,11 @@ export function formatPlan(plan: CreatePlan): string {
   if (plan.agent) {
     out.push(`Agent installed: ${plan.agent}`);
   }
-  if (plan.files.length > 0 || plan.secrets.length > 0) {
+  if (plan.files.length > 0 || plan.secrets.length > 0 || plan.modelProviders.length > 0) {
     out.push("");
+  }
+  for (const m of plan.modelProviders) {
+    out.push(`Models: ${m.name} at ${m.baseUrl}, configured for the agent once its key is set.`);
   }
   for (const f of plan.files) {
     out.push(`File put into the sandbox: ~/${f.path} (mode ${f.mode}, ${f.size} bytes)`);

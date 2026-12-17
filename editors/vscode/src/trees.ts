@@ -34,7 +34,7 @@ function toItem(n: Node): vscode.TreeItem {
         n.inst.mode === "live" ? "warning" : running ? "vm-running" : "vm",
         n.inst.mode === "live" ? new vscode.ThemeColor("problemsWarningIcon.foreground") : undefined,
       );
-      it.contextValue = `sandbox.${running ? "running" : "stopped"}.${n.inst.mode}${n.inst.secrets.length > 0 ? ".secrets" : ""}`;
+      it.contextValue = `sandbox.${running ? "running" : "stopped"}.${n.inst.mode}${n.inst.secrets.length > 0 ? ".secrets" : ""}${n.inst.modelProviders.length > 0 ? ".models" : ""}`;
       return it;
     }
     case "mount": {

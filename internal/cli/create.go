@@ -144,6 +144,10 @@ func newCreateCmd() *cobra.Command {
 
 			fp := forcePartial(cmd)
 			w := cmd.OutOrStdout()
+			dropped, err := enforceRestrictions(&policy, agentName, agentSpec, unrestricted)
+			if err != nil {
+				return err
+			}
 			if unrestricted {
 				// Loud on purpose. This is the one flag that turns the
 				// sandbox's network protection off wholesale, and a
@@ -217,9 +221,11 @@ func newCreateCmd() *cobra.Command {
 			if plan, _ := cmd.Flags().GetBool("plan"); plan {
 				pl := buildCreatePlan(name, providerName, resolvedImage, profileNames, agentSpec, policy, instSpec.Mounts, instSpec.Packages, unrestricted)
 				pl.Network.LANNames = lanNames
+				pl.Network.Dropped = dropped
 				return renderCreatePlan(w, pl, jsonOutput(cmd))
 			}
 			warnLANNames(cmd.ErrOrStderr(), lanNames, "run agentctl network allow "+name)
+			renderDropped(reviewOut(cmd), dropped)
 
 			if handled, err := tryPreview(cmd, providerName, p, func(pv provider.CommandPreviewer) []provider.Command {
 				return pv.PreviewCreate(instSpec)
@@ -266,13 +272,11 @@ func newCreateCmd() *cobra.Command {
 			}
 			// Kept on the host: the backends record no profiles, and the
 			// files go into the guest only once it runs.
-			if len(policy.Files) > 0 || len(policy.Secrets) > 0 {
-				rec, err := recordFromPolicy(policy)
-				if err == nil {
-					err = saveRecord(name, rec)
-				}
-				if err != nil {
-					return fmt.Errorf("recording %s's profile files and secrets: %w", name, err)
+			if rec, err := recordFromPolicy(policy); err != nil {
+				return err
+			} else if !rec.empty() {
+				if err := saveRecord(name, rec); err != nil {
+					return fmt.Errorf("recording %s's profile files, secrets and restrictions: %w", name, err)
 				}
 			} else if err := removeRecord(name); err != nil {
 				return err

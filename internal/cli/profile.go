@@ -101,6 +101,14 @@ func newProfilePresetsCmd() *cobra.Command {
 					fmt.Fprintf(w, "  %s\n", formatAllowRule(r))
 				}
 			}
+			// Deny groups aren't allowable; listed in the text only, so a
+			// picker reading the JSON never offers one.
+			for _, p := range profile.DenyPresets() {
+				fmt.Fprintf(w, "\n%s (deny preset, network.denyPresets): %s\n", p.Name, p.Description)
+				for _, h := range p.Hosts {
+					fmt.Fprintf(w, "  %s\n", h)
+				}
+			}
 			return nil
 		},
 	}

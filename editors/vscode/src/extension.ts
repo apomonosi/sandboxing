@@ -338,6 +338,25 @@ export function activate(context: vscode.ExtensionContext): void {
       log(await c.setSecret(name, decl.name, value));
     });
   });
+  register("agentctl.syncModels", async (n?: Node) => {
+    const name = await sandboxArg(n, (i) => i.status === "running" && i.modelProviders.length > 0, "refresh the models of");
+    if (!name) {
+      return;
+    }
+    const res = await withProgress(`Fetching the models for ${name}`, () => client().modelsSync(name));
+    for (const p of res.providers) {
+      log({ stdout: `${p.id}: ${p.models.length} model(s)${p.models.length > 0 ? ": " + p.models.join(", ") : ""}${p.note ? ` (${p.note})` : ""}\n`, stderr: "" });
+    }
+    const written = res.files.filter((f) => f.written).map((f) => `~/${f.path}`);
+    const problems = [...res.providers.filter((p) => p.note).map((p) => `${p.id}: ${p.note}`), ...res.files.filter((f) => f.note).map((f) => `~/${f.path}: ${f.note}`)];
+    const total = res.providers.reduce((n, p) => n + p.models.length, 0);
+    const msg = `${displaySafe(name)}: ${total} model(s)${written.length > 0 ? `, written to ${written.join(", ")}` : ""}.`;
+    if (problems.length > 0) {
+      void vscode.window.showWarningMessage(`${msg} ${displaySafe(problems.join(" · "), 500)}`);
+    } else {
+      void vscode.window.showInformationMessage(msg);
+    }
+  });
   register("agentctl.forgetSecret", async () => {
     const secret = await vscode.window.showInputBox({
       title: "Forget a secret saved in your keychain",
@@ -848,6 +867,39 @@ interface Created {
   secrets: Map<string, string>;
 }
 
+/** The agents a profile allows, or undefined when it doesn't restrict them. */
+async function profileAgents(c: Agentctl, name: string, image: string, profile: string): Promise<string[] | undefined> {
+  try {
+    const probe = await c.plan({ name, image, mode: "isolated", profiles: profile ? [profile] : [], mounts: [] });
+    return probe.agents;
+  } catch {
+    return undefined; // the plan step reports what's wrong
+  }
+}
+
+/** The agent to install: a name, undefined for none, null for a cancel. */
+async function pickAgent(
+  commands: Record<string, string[]>,
+  allowed: string[] | undefined,
+  profile: string,
+): Promise<string | undefined | null> {
+  const names = Object.keys(commands).filter((a) => !allowed || allowed.includes(a));
+  const items: vscode.QuickPickItem[] = [
+    ...names.map((a) => ({ label: a })),
+    { label: "None", description: "install an agent yourself" },
+  ];
+  const pick = await vscode.window.showQuickPick(items, {
+    title: "Agent to install in the sandbox",
+    placeHolder: allowed
+      ? `Profile ${displaySafe(profile)} allows only ${allowed.length > 0 ? allowed.join(", ") : "no agent"}: its code stays with its own models`
+      : undefined,
+  });
+  if (!pick) {
+    return null;
+  }
+  return pick.label === "None" ? undefined : pick.label;
+}
+
 /** Where "Remember" keeps a secret: the OS keychain, by secret name. */
 const keychainKey = (secret: string): string => `agentctl.secret.${secret}`;
 
@@ -979,13 +1031,6 @@ async function createWizard(
   }
 
   const s = readSettings();
-  const agentItems = [...Object.keys(s.agentCommands).map((a) => ({ label: a })), { label: "None", description: "install an agent yourself" }];
-  const agentPick = await vscode.window.showQuickPick(agentItems, { title: "Agent to install in the sandbox" });
-  if (!agentPick) {
-    return;
-  }
-  const agent = agentPick.label === "None" ? undefined : agentPick.label;
-
   const c = client();
   const image = s.defaultImage || (await pickImage(c, global));
   if (!image) {
@@ -1002,6 +1047,14 @@ async function createWizard(
   const folderKey = `folders:${project}`;
   let dataFolders = await pickFolders(c, { name, image, profile, project }, state.get<FolderChoice>(folderKey));
   if (!dataFolders) {
+    return;
+  }
+
+  // Asked after the profile: an on-premise profile allows only the
+  // agents that use its own models, and only those are offered.
+  const allowedAgents = await profileAgents(c, name, image, profile);
+  const agent = await pickAgent(s.agentCommands, allowedAgents, profile);
+  if (agent === null) {
     return;
   }
 

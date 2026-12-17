@@ -14,6 +14,8 @@ import {
   Preset,
   SecretListing,
   parseSecretListing,
+  ModelsSync,
+  parseModelsSync,
   VersionInfo,
   ImageSuggestions,
   parseChangesListing,
@@ -196,6 +198,11 @@ export class Agentctl {
   /** Sets a secret in a running sandbox; the value goes over stdin. */
   setSecret(name: string, secret: string, value: string): Promise<RunResult> {
     return this.run(["secret", "set", "--", name, secret], value);
+  }
+
+  /** Fetches the sandbox's model endpoints' models and writes the harnesses' configuration. */
+  modelsSync(name: string): Promise<ModelsSync> {
+    return this.json(["models", "sync", "--", name], parseModelsSync);
   }
 
   secrets(name: string): Promise<SecretListing> {

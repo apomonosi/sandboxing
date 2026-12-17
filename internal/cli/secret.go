@@ -108,6 +108,10 @@ read it: give a sandbox a key of its own that you can revoke.`,
 				fmt.Fprintf(cmd.ErrOrStderr(), "agentctl: note: %s's profiles don't declare %s; it's set all the same\n", name, secret)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "agentctl: set %s in %s (~/%s/%s)\n", secret, name, profile.SecretsDir, secret)
+			// A provider's key was just given: fetch its models now.
+			if slices.ContainsFunc(rec.ModelProviders, func(m profile.ModelProvider) bool { return m.APIKeySecret == secret }) {
+				renderSync(cmd.OutOrStdout(), syncModels(cmd.Context(), p, name, rec))
+			}
 			return nil
 		},
 	}

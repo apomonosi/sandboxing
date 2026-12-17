@@ -12,6 +12,7 @@ import {
   parseNetworkDoc,
   parsePresets,
   parseProfileNames,
+  parseModelsSync,
   parseSecretListing,
   parseVersion,
 } from "../types";
@@ -38,6 +39,9 @@ const parsers: Record<string, (v: unknown) => unknown> = {
   "plan-files.json": parseCreatePlan,
   "secrets.json": parseSecretListing,
   "status-secrets.json": (v) => parseInstance(v),
+  "plan-onprem.json": parseCreatePlan,
+  "models-sync.json": parseModelsSync,
+  "status-onprem.json": (v) => parseInstance(v),
 };
 
 // The documents agentctl itself printed: the checked-in copies, and in
@@ -147,4 +151,29 @@ test("files and secrets fixtures: names, never values or content", () => {
   delete old.files;
   delete old.secrets;
   assert.deepEqual(parseCreatePlan(old).files, []);
+});
+
+test("on-premise fixtures: agents, denied hosts, models", () => {
+  const plan = parseCreatePlan(load(FIXTURES, "plan-onprem.json"));
+  assert.deepEqual(plan.agents, ["pi", "opencode"]);
+  assert.ok(plan.network.deny.includes("*.anthropic.com"));
+  assert.deepEqual(plan.network.dropped, [{ domain: "api.anthropic.com", source: "agent:pi", deniedBy: "*.anthropic.com" }]);
+  assert.ok(!plan.network.allow.some((r) => r.domain === "api.anthropic.com"));
+  assert.equal(plan.modelProviders[0].id, "corp");
+  assert.equal(plan.secrets[0].name, "LLM_KEY");
+  // No restriction: no agents field at all.
+  assert.equal(parseCreatePlan(load(FIXTURES, "plan-review.json")).agents, undefined);
+  const st = parseInstance(load(FIXTURES, "status-onprem.json"));
+  assert.deepEqual(st.agents, ["pi", "opencode"]);
+  assert.deepEqual(st.modelProviders, ["corp"]);
+  const sync = parseModelsSync(load(FIXTURES, "models-sync.json"));
+  assert.deepEqual(sync.providers[0].models, ["small", "big"]);
+  assert.deepEqual(
+    sync.files.map((f) => [f.harness ?? "", f.written]),
+    [
+      ["pi", true],
+      ["opencode", true],
+      ["", true],
+    ],
+  );
 });

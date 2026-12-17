@@ -30,6 +30,11 @@ func Merge(base, override Policy) Policy {
 	out.Network.Allow = append(append([]AllowRule(nil), base.Network.Allow...), override.Network.Allow...)
 	out.Network.AllowPresets = dedupe(append(append([]string(nil), base.Network.AllowPresets...), override.Network.AllowPresets...))
 	out.Network.Ports = append(append([]PortPublish(nil), base.Network.Ports...), override.Network.Ports...)
+	// Denials only accumulate: no layer can lift one an earlier layer set.
+	out.Network.Deny = dedupe(append(append([]string(nil), base.Network.Deny...), override.Network.Deny...))
+	out.Network.DenyPresets = dedupe(append(append([]string(nil), base.Network.DenyPresets...), override.Network.DenyPresets...))
+	out.Agents = mergeAgents(base.Agents, override.Agents)
+	out.ModelProviders = mergeModelProviders(base.ModelProviders, override.ModelProviders)
 
 	// DNS narrows only, like mountPolicy: an override that names servers
 	// replaces a broader base (empty means "any destination", so naming

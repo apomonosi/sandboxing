@@ -2,7 +2,7 @@
   "name": "agentctl",
   "displayName": "agentctl: sandboxed coding agents",
   "description": "Run coding agents in agentctl VM sandboxes and review what they commit, from VS Code.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "apomonosi",
   "license": "MIT",
   "repository": {
@@ -216,6 +216,12 @@
         "icon": "$(key)"
       },
       {
+        "command": "agentctl.syncModels",
+        "title": "Refresh Models",
+        "category": "agentctl",
+        "icon": "$(sparkle)"
+      },
+      {
         "command": "agentctl.forgetSecret",
         "title": "Forget a Secret Saved in the Keychain…",
         "category": "agentctl"
@@ -320,8 +326,13 @@
       ],
       "view/item/context": [
         {
+          "command": "agentctl.syncModels",
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running\\..*\\.models$/",
+          "group": "inline@6"
+        },
+        {
           "command": "agentctl.setSecret",
-          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running\\..*\\.secrets$/",
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running\\..*\\.secrets(\\.|$)/",
           "group": "inline@5"
         },
         {
@@ -373,6 +384,11 @@
           "command": "agentctl.setSecret",
           "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running/",
           "group": "3_info@3"
+        },
+        {
+          "command": "agentctl.syncModels",
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running\\..*\\.models$/",
+          "group": "3_info@4"
         },
         {
           "command": "agentctl.delete",

@@ -154,6 +154,16 @@ argument, and end up only in the sandbox, as
 The agent can read its secrets: that's what they're for. Use a key that is
 yours, revocable and budgeted, not a shared one.
 
+### On-premise models
+
+The wizard asks for the agent after the profile. A profile that keeps
+code to on-premise models (`agents.allowed`, see
+[On-Premise Models](on-premise-models.md)) offers only its agents, and
+the plan dialog shows the hosts it denies and any it left out. When the
+profile names a model endpoint, the models are fetched as soon as its key
+is set; *Refresh Models* (right-click a running sandbox, or its sparkle
+icon) fetches them again after the endpoint changes.
+
 Review mode is the default and the one to use: see [Review Mode](review-mode.md)
 for how it works underneath.
 

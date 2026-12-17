@@ -311,6 +311,17 @@ What was decided, and why:
 - Files are written once, at the first start, and an existing file is
   kept, so agentctl never overwrites what the agent or you changed.
 
+## On-premise sandboxes
+
+A profile can keep a sandbox to on-premise models: `network.denyPresets:
+[cloud-ai]` (and `network.deny`) names hosts no allow entry may reach,
+for the sandbox's lifetime, and `agents.allowed` limits `--agent` to the
+harnesses that use the organisation's own endpoint. Both only narrow on
+merge, so a personal profile can't undo an org profile's. The denial is
+the enforcement: it holds against an agent installed by hand, too. Its
+limits (names, not addresses; what the endpoint itself routes to; tools
+on the host) are listed in [On-Premise Models](../user/on-premise-models.md#what-it-does-not-cover).
+
 ## What's honest about current limitations
 
 `agentctl` is explicit, via its [capability model](../reference/capability-model.md),

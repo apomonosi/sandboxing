@@ -30,6 +30,11 @@ spec:
                                   # cursor, gemini, opencode, pi
                                   # (`agentctl profile presets` lists them;
                                   # mirrors --allow-preset)
+    deny: [string]               # hosts never allowed, whatever adds them:
+                                  # "api.example.com" or "*.example.com"
+                                  # (the domain and every name under it)
+    denyPresets: [string]        # built-in deny groups: cloud-ai (cloud
+                                  # model APIs); see On-Premise Models
     allowFile: string            # optional; an allow file whose entries are
                                   # added to `allow` when this file is loaded
                                   # (format below; mirrors --allow-file)
@@ -75,7 +80,35 @@ spec:
                                    # profile must not carry (API keys)
     - name: string               # upper-case, digits, _; e.g. LITELLM_API_KEY
       description: string        # shown when asking for the value
+  agents:
+    allowed: [string]            # the only agents --agent accepts (pi,
+                                  # opencode, ...); unset: any
+  modelProviders:                  # model endpoints the harnesses are
+                                   # configured for (agentctl models sync)
+    - id: string                 # provider name in the harnesses: a-z 0-9 - _
+      name: string               # display name; default id
+      baseUrl: string            # OpenAI-compatible root, e.g. https://x/v1
+      apiKeySecret: string       # secret holding the key; declared for you
+      discover: string           # litellm | openai | none; default openai,
+                                  # or none when models is set
+      include: [string]          # globs on discovered ids; default all
+      exclude: [string]
+      models:                    # added to, or overriding, discovered ones
+        - id: string
+          name: string
+          contextWindow: int
+          maxTokens: int
+          reasoning: bool
+          harness: {<harness>: {...}}   # merged into this model's entry
+      harness:                   # per harness (pi, opencode)
+        <harness>:
+          config: {...}          # merged into the file's top level
+          provider: {...}        # merged into the provider's entry
+          model: {...}           # merged into every model's entry
 ```
+
+See [On-Premise Models](../user/on-premise-models.md) for `agents`,
+`deny`/`denyPresets` and `modelProviders` together.
 
 ## Files and secrets
 
@@ -393,6 +426,12 @@ profile with ad-hoc `create` flags:
 - `files`: by path; a later layer's file **replaces** an earlier one at
   the same path, so a personal profile can override an org's model list
 - `secrets`: **union** by name; a later layer's non-empty description wins
+- `network.deny`, `network.denyPresets`: **union**; no layer can lift a
+  denial
+- `agents.allowed`: **narrow-only**: once a layer sets it, later lists
+  intersect with it
+- `modelProviders`: by `id`; a later layer's provider **replaces** an
+  earlier one
 
 ## The Spec document (`create --spec=<file>`)
 

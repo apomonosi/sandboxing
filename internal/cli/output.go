@@ -124,6 +124,10 @@ type instanceJSON struct {
 	// Secrets names the secrets its profiles declare (from the host-side
 	// record; whether each is set needs `agentctl secret list`).
 	Secrets []string `json:"secrets,omitempty"`
+	// Agents, when present, are the only agents its profiles allow.
+	Agents *[]string `json:"agents,omitempty"`
+	// ModelProviders are the ids of the model endpoints configured for it.
+	ModelProviders []string `json:"modelProviders,omitempty"`
 }
 
 func newInstanceJSON(inst *provider.Instance) instanceJSON {
@@ -134,6 +138,10 @@ func newInstanceJSON(inst *provider.Instance) instanceJSON {
 	if rec, err := loadRecord(inst.Name); err == nil {
 		for _, s := range rec.Secrets {
 			j.Secrets = append(j.Secrets, s.Name)
+		}
+		j.Agents = rec.Agents
+		for _, m := range rec.ModelProviders {
+			j.ModelProviders = append(j.ModelProviders, m.ID)
 		}
 	}
 	return j

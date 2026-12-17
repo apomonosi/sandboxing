@@ -160,6 +160,22 @@ sandbox is running, whether it is set; never a value. Under
 sandbox isn't running). `status --output json` also names the declared
 secrets, under `secrets`.
 
+## Models
+
+### `agentctl models sync <name>`
+
+Writes the coding harnesses' model configuration in a running sandbox for
+the model endpoints its profiles name (`spec.modelProviders`). The model
+list is asked from the endpoint inside the sandbox, with the key from
+`agentctl secret set`; pi's `~/.pi/agent/models.json`, opencode's
+`~/.config/opencode/opencode.json` and agentctl's own
+`~/.agentctl/models.json` are written, keeping whatever else they hold.
+It runs by itself at the first start and when a provider's key is set.
+Under `--output json`: `schemaVersion`, `sandbox`, `providers` (`id`,
+`baseUrl`, `discover`, `discovered`, `note`, `models`) and `files`
+(`path`, `harness`, `written`, `note`). See
+[On-Premise Models](on-premise-models.md).
+
 ## Interactive access
 
 ### `agentctl shell <name> [--root] [--workdir <dir>]`

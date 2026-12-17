@@ -11,7 +11,8 @@
     "unrestricted": false,
     "denyLAN": true,
     "allow": [],
-    "ports": []
+    "ports": [],
+    "deny": []
   },
   "mounts": [],
   "packages": [],
@@ -28,5 +29,6 @@
       "name": "LLM_KEY",
       "description": "the model provider's API key"
     }
-  ]
+  ],
+  "modelProviders": []
 }

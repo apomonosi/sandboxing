@@ -79,6 +79,7 @@ so explicitly instead of failing with a raw error — see
 		newEgressProxyCmd(),
 		newNetworkCmd(),
 		newSecretCmd(),
+		newModelsCmd(),
 		newVersionCmd(),
 	)
 	return root

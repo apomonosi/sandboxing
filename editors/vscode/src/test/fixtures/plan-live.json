@@ -11,7 +11,8 @@
     "unrestricted": false,
     "denyLAN": true,
     "allow": [],
-    "ports": []
+    "ports": [],
+    "deny": []
   },
   "mounts": [
     {
@@ -44,5 +45,6 @@
     "diskSize": "20GiB"
   },
   "files": [],
-  "secrets": []
+  "secrets": [],
+  "modelProviders": []
 }

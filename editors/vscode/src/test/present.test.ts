@@ -177,3 +177,14 @@ test("formatPlan lists profile files and the secrets asked for", () => {
   assert.match(text, /File put into the sandbox: ~\/\.pi\/agent\/models\.json \(mode 0644, 47 bytes\)/);
   assert.match(text, /Secret asked for next: LLM_KEY \(the model provider's API key\)/);
 });
+
+test("formatPlan says what an on-premise profile restricts", () => {
+  const plan = parseCreatePlan(
+    JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "src", "test", "fixtures", "plan-onprem.json"), "utf8")),
+  );
+  const text = formatPlan(plan);
+  assert.match(text, /Agents allowed: only pi, opencode\./);
+  assert.match(text, /Left out api\.anthropic\.com .*denied by \*\.anthropic\.com/);
+  assert.match(text, /Models: Corp LLM at https:\/\/llm\.corp\.example\/v1/);
+  assert.match(text, /Denied whatever adds them: \d+ host\(s\)/);
+});

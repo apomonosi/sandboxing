@@ -101,7 +101,8 @@
         "guest": 80,
         "protocol": "tcp"
       }
-    ]
+    ],
+    "deny": []
   },
   "mounts": [
     {
@@ -134,5 +135,6 @@
     "diskSize": "20GiB"
   },
   "files": [],
-  "secrets": []
+  "secrets": [],
+  "modelProviders": []
 }

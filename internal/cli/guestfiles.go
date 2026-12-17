@@ -26,6 +26,18 @@ type sandboxRecord struct {
 	Files        []recordFile     `json:"files,omitempty"`
 	FilesWritten bool             `json:"filesWritten,omitempty"`
 	Secrets      []profile.Secret `json:"secrets,omitempty"`
+	// Deny is every host the profiles deny, expanded: `network allow`
+	// refuses them for the sandbox's lifetime.
+	Deny []string `json:"deny,omitempty"`
+	// Agents, when set, are the only agents the profiles allow.
+	Agents *[]string `json:"agents,omitempty"`
+	// ModelProviders are what `models sync` configures the harnesses for.
+	ModelProviders []profile.ModelProvider `json:"modelProviders,omitempty"`
+}
+
+// empty reports whether the record holds nothing worth keeping.
+func (r sandboxRecord) empty() bool {
+	return len(r.Files) == 0 && len(r.Secrets) == 0 && len(r.Deny) == 0 && r.Agents == nil && len(r.ModelProviders) == 0
 }
 
 type recordFile struct {
@@ -103,7 +115,15 @@ func removeRecord(name string) error {
 
 // recordFromPolicy is what create saves for a new sandbox.
 func recordFromPolicy(policy profile.Policy) (sandboxRecord, error) {
-	rec := sandboxRecord{Secrets: policy.Secrets}
+	rec := sandboxRecord{
+		Secrets:        policy.EffectiveSecrets(),
+		Deny:           policy.Network.DeniedHosts(),
+		ModelProviders: policy.ModelProviders,
+	}
+	if policy.Agents.Restricted() {
+		a := append([]string{}, policy.Agents.Allowed...)
+		rec.Agents = &a
+	}
 	for _, f := range policy.Files {
 		p, err := profile.CleanGuestPath(f.Path)
 		if err != nil {
@@ -139,7 +159,7 @@ echo written
 // next start.
 func ensureGuestFiles(ctx context.Context, w io.Writer, p provider.Provider, name string) error {
 	rec, err := loadRecord(name)
-	if err != nil || rec.FilesWritten || (len(rec.Files) == 0 && len(rec.Secrets) == 0) {
+	if err != nil || rec.FilesWritten || (len(rec.Files) == 0 && len(rec.Secrets) == 0 && len(rec.ModelProviders) == 0) {
 		return err
 	}
 	for _, f := range rec.Files {
@@ -166,6 +186,9 @@ func ensureGuestFiles(ctx context.Context, w io.Writer, p provider.Provider, nam
 	rec.FilesWritten = true
 	if err := saveRecord(name, rec); err != nil {
 		return err
+	}
+	if len(rec.ModelProviders) > 0 {
+		renderSync(w, syncModels(ctx, p, name, rec))
 	}
 	if len(rec.Secrets) > 0 {
 		var names []string

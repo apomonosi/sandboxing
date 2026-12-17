@@ -30,6 +30,18 @@ type createPlan struct {
 	// start (never their content here), and the secrets they ask for.
 	Files   []planFile       `json:"files"`
 	Secrets []profile.Secret `json:"secrets"`
+	// Agents, when present, are the only agents the profiles allow.
+	Agents *[]string `json:"agents,omitempty"`
+	// ModelProviders are the model endpoints `models sync` configures.
+	ModelProviders []planModelProvider `json:"modelProviders"`
+}
+
+type planModelProvider struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	BaseURL      string `json:"baseUrl"`
+	Discover     string `json:"discover"`
+	APIKeySecret string `json:"apiKeySecret,omitempty"`
 }
 
 type planFile struct {
@@ -47,6 +59,10 @@ type planNetwork struct {
 	// LANNames are allowed names deny-LAN will refuse: they resolve only
 	// into the LAN, and their rule isn't marked to reach it.
 	LANNames []lanName `json:"lanNames,omitempty"`
+	// Deny is every host the profiles deny; Dropped, the rules an agent
+	// or preset would have added that they deny.
+	Deny    []string      `json:"deny"`
+	Dropped []droppedRule `json:"dropped,omitempty"`
 }
 
 // planRule is one allowlist entry and where it came from: "agent:<name>"
@@ -111,11 +127,7 @@ func buildCreatePlan(name, providerName, image string, profiles []string, agentS
 			pl.Network.Allow = append(pl.Network.Allow, planRule{Domain: r.Domain, Ports: r.Ports, LAN: r.LAN, Source: src})
 		}
 		for _, name := range policy.Network.AllowPresets {
-			pr, ok := profile.LookupPreset(name)
-			if !ok {
-				continue
-			}
-			for _, r := range pr.Allow {
+			for _, r := range policy.Network.PresetRules(name) {
 				pl.Network.Allow = append(pl.Network.Allow, planRule{Domain: r.Domain, Ports: r.Ports, Source: "preset:" + name})
 			}
 		}
@@ -133,7 +145,16 @@ func buildCreatePlan(name, providerName, image string, profiles []string, agentS
 		path, _ := profile.CleanGuestPath(f.Path)
 		pl.Files = append(pl.Files, planFile{Path: path, Mode: fmt.Sprintf("%04o", mode), Size: len(f.Content)})
 	}
-	pl.Secrets = append([]profile.Secret{}, policy.Secrets...)
+	pl.Secrets = append([]profile.Secret{}, policy.EffectiveSecrets()...)
+	pl.Network.Deny = append([]string{}, policy.Network.DeniedHosts()...)
+	if policy.Agents.Restricted() {
+		a := append([]string{}, policy.Agents.Allowed...)
+		pl.Agents = &a
+	}
+	pl.ModelProviders = []planModelProvider{}
+	for _, m := range policy.ModelProviders {
+		pl.ModelProviders = append(pl.ModelProviders, planModelProvider{ID: m.ID, Name: m.DisplayName(), BaseURL: m.BaseURL, Discover: m.DiscoverMode(), APIKeySecret: m.APIKeySecret})
+	}
 	rm, hasReview := reviewMount(mounts)
 	for _, m := range mounts {
 		pl.Mounts = append(pl.Mounts, planMount{HostPath: m.HostPath, GuestPath: m.GuestPath, Writable: m.Writable, Review: hasReview && m == rm})
@@ -179,6 +200,19 @@ func renderCreatePlan(w io.Writer, pl createPlan, json bool) error {
 		} else {
 			fmt.Fprintln(w, "LAN: reachable (--allow-lan)")
 		}
+		if len(pl.Network.Deny) > 0 {
+			fmt.Fprintf(w, "Denied, whatever adds them: %d host(s), e.g. %s\n", len(pl.Network.Deny), strings.Join(pl.Network.Deny[:min(4, len(pl.Network.Deny))], ", "))
+		}
+		for _, d := range pl.Network.Dropped {
+			fmt.Fprintf(w, "  left out %s (from %s; denied by %s)\n", d.Domain, d.Source, d.DeniedBy)
+		}
+	}
+	if pl.Agents != nil {
+		if len(*pl.Agents) == 0 {
+			fmt.Fprintln(w, "Agents: none may be installed (agents.allowed)")
+		} else {
+			fmt.Fprintf(w, "Agents: only %s (agents.allowed)\n", strings.Join(*pl.Agents, ", "))
+		}
 	}
 	for _, p := range pl.Network.Ports {
 		fmt.Fprintf(w, "Published port: host %d -> guest %d/%s\n", p.Host, p.Guest, p.Protocol)
@@ -198,6 +232,9 @@ func renderCreatePlan(w io.Writer, pl createPlan, json bool) error {
 	}
 	if len(pl.Packages) > 0 {
 		fmt.Fprintf(w, "Packages: %s\n", strings.Join(pl.Packages, " "))
+	}
+	for _, m := range pl.ModelProviders {
+		fmt.Fprintf(w, "Models: %s at %s (discover: %s), written into the harnesses' configuration by agentctl models sync\n", m.Name, m.BaseURL, m.Discover)
 	}
 	for _, f := range pl.Files {
 		fmt.Fprintf(w, "File: ~/%s (mode %s, %d bytes; written at the first start unless already there)\n", f.Path, f.Mode, f.Size)

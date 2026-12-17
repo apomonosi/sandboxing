@@ -54,6 +54,12 @@ type Policy struct {
 	// Secrets the sandbox needs and the profile can't carry, given with
 	// `agentctl secret set` (see Secret). Union on merge.
 	Secrets []Secret `yaml:"secrets"`
+	// Agents limits `create --agent` (see AgentPolicy). Narrow-only.
+	Agents AgentPolicy `yaml:"agents"`
+	// ModelProviders are model endpoints whose models agentctl writes into
+	// the harnesses' configuration (see ModelProvider). By id: a later
+	// layer's provider replaces an earlier one with the same id.
+	ModelProviders []ModelProvider `yaml:"modelProviders"`
 }
 
 type NetworkPolicy struct {
@@ -71,6 +77,15 @@ type NetworkPolicy struct {
 	// it is loaded (see ExpandAllowFile), so it's empty after loading. A
 	// relative path is relative to that profile or spec file's directory.
 	AllowFile string `yaml:"allowFile"`
+	// Deny names hosts ("api.example.com", or "*.example.com" for a
+	// domain and everything under it) that no allow entry may reach,
+	// whatever adds it: --allow is refused, and an agent's or preset's
+	// rule for one is dropped. Union on merge, so a layer can only deny
+	// more.
+	Deny []string `yaml:"deny"`
+	// DenyPresets names built-in groups of denied hosts (see DenyPreset),
+	// e.g. "cloud-ai" for an on-premise-only sandbox. Union on merge.
+	DenyPresets []string `yaml:"denyPresets"`
 	// Ports are host:guest port publishes, Docker-style.
 	Ports []PortPublish `yaml:"ports"`
 	// DNS controls name-resolution egress. The zero value allows DNS to
@@ -203,16 +218,27 @@ type Console struct {
 }
 
 // AllowRules returns the complete egress allowlist: the Allow rules, then
-// those of each preset in AllowPresets. An unknown preset name adds
-// nothing (Validate reports those).
+// those of each preset in AllowPresets, less any host the policy denies
+// (see Deny). An unknown preset name adds nothing (Validate reports
+// those).
 func (n NetworkPolicy) AllowRules() []AllowRule {
 	rules := append([]AllowRule(nil), n.Allow...)
 	for _, name := range n.AllowPresets {
-		if p, ok := LookupPreset(name); ok {
-			rules = append(rules, p.Allow...)
-		}
+		rules = append(rules, n.PresetRules(name)...)
 	}
-	return rules
+	kept, _ := SplitDenied(rules, n.DeniedHosts())
+	return kept
+}
+
+// PresetRules is what preset name adds under this policy: its rules less
+// the denied hosts.
+func (n NetworkPolicy) PresetRules(name string) []AllowRule {
+	p, ok := LookupPreset(name)
+	if !ok {
+		return nil
+	}
+	kept, _ := SplitDenied(p.Allow, n.DeniedHosts())
+	return kept
 }
 
 // ToProviderNetworkPolicy converts the profile's network section into the

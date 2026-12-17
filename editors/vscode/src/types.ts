@@ -28,6 +28,10 @@ export interface Instance {
   reviewProject?: string;
   /** Secrets its profiles declare, by name; never values. */
   secrets: string[];
+  /** When set, the only agents its profiles allow (on-premise sandboxes). */
+  agents?: string[];
+  /** Ids of the model endpoints configured for it. */
+  modelProviders: string[];
 }
 
 export interface Commit {
@@ -112,6 +116,10 @@ export interface CreatePlan {
     denyLAN: boolean;
     allow: PlanRule[];
     ports: { host: number; guest: number; protocol: string }[];
+    /** Hosts the profiles deny, whatever adds them. */
+    deny: string[];
+    /** Rules an agent or preset would have added that are denied. */
+    dropped: { domain: string; source: string; deniedBy: string }[];
   };
   mounts: PlanMount[];
   packages: string[];
@@ -120,6 +128,17 @@ export interface CreatePlan {
   files: { path: string; mode: string; size: number }[];
   /** Secrets the profiles ask for; the wizard asks for each value. */
   secrets: SecretDecl[];
+  /** When set, the only agents the profiles allow. */
+  agents?: string[];
+  modelProviders: { id: string; name: string; baseUrl: string; discover: string; apiKeySecret?: string }[];
+}
+
+/** `agentctl models sync`. */
+export interface ModelsSync {
+  schemaVersion: number;
+  sandbox: string;
+  providers: { id: string; baseUrl: string; discover: string; discovered: boolean; note?: string; models: string[] }[];
+  files: { path: string; harness?: string; written: boolean; note?: string }[];
 }
 
 export interface SecretDecl {
@@ -234,6 +253,40 @@ export function parseInstance(v: unknown, what = "instance"): Instance {
     mode: mode(str(o, "mode", what), `${what}.mode`),
     reviewProject: optStr(o, "reviewProject", what),
     secrets: arr(o, "secrets", what, strItem),
+    agents: optArr(o, "agents", what),
+    modelProviders: arr(o, "modelProviders", what, strItem),
+  };
+}
+
+/** A string list that is absent (no restriction) or present, maybe empty. */
+function optArr(o: Obj, k: string, what: string): string[] | undefined {
+  return o[k] === undefined || o[k] === null ? undefined : arr(o, k, what, strItem);
+}
+
+export function parseModelsSync(v: unknown): ModelsSync {
+  const o = obj(v, "sync");
+  const schemaVersion = num(o, "schemaVersion", "sync");
+  if (schemaVersion !== 1) {
+    throw new SchemaError(`models sync schemaVersion ${schemaVersion}`);
+  }
+  return {
+    schemaVersion,
+    sandbox: str(o, "sandbox", "sync"),
+    providers: arr(o, "providers", "sync", (p, w) => {
+      const po = obj(p, w);
+      return {
+        id: str(po, "id", w),
+        baseUrl: str(po, "baseUrl", w),
+        discover: str(po, "discover", w),
+        discovered: bool(po, "discovered", w),
+        note: optStr(po, "note", w),
+        models: arr(po, "models", w, strItem),
+      };
+    }),
+    files: arr(o, "files", "sync", (f, w) => {
+      const fo = obj(f, w);
+      return { path: str(fo, "path", w), harness: optStr(fo, "harness", w), written: bool(fo, "written", w), note: optStr(fo, "note", w) };
+    }),
   };
 }
 
@@ -374,6 +427,11 @@ export function parseCreatePlan(v: unknown): CreatePlan {
         const po = obj(p, w);
         return { host: num(po, "host", w), guest: num(po, "guest", w), protocol: str(po, "protocol", w) };
       }),
+      deny: arr(net, "deny", "plan.network", strItem),
+      dropped: arr(net, "dropped", "plan.network", (d, w) => {
+        const dobj = obj(d, w);
+        return { domain: str(dobj, "domain", w), source: str(dobj, "source", w), deniedBy: str(dobj, "deniedBy", w) };
+      }),
     },
     mounts: arr(o, "mounts", "plan", (m, w) => {
       const mo = obj(m, w);
@@ -395,6 +453,17 @@ export function parseCreatePlan(v: unknown): CreatePlan {
       return { path: str(fo, "path", w), mode: str(fo, "mode", w), size: num(fo, "size", w) };
     }),
     secrets: arr(o, "secrets", "plan", secretDecl),
+    agents: optArr(o, "agents", "plan"),
+    modelProviders: arr(o, "modelProviders", "plan", (m, w) => {
+      const mo = obj(m, w);
+      return {
+        id: str(mo, "id", w),
+        name: str(mo, "name", w),
+        baseUrl: str(mo, "baseUrl", w),
+        discover: str(mo, "discover", w),
+        apiKeySecret: optStr(mo, "apiKeySecret", w),
+      };
+    }),
   };
 }
 

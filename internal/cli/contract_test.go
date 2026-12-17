@@ -96,6 +96,39 @@ func TestJSONContract(t *testing.T) {
 	}
 	writeDoc(t, pk, dir, "secrets.json", "--output", "json", "secret", "list", "--", "keyed")
 	writeDoc(t, pk, dir, "status-secrets.json", "--output", "json", "status", "--", "keyed")
+
+	// An on-premise profile: agents, denied hosts, a model endpoint.
+	onpremDir := t.TempDir()
+	prof := strings.Replace(onpremProfile, "BASEURL", "https://llm.corp.example/v1", 1)
+	if err := os.WriteFile(filepath.Join(onpremDir, "onprem.yaml"), []byte(prof), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeDoc(t, localGuest{fake.New()}, dir, "plan-onprem.json", "--profile-dir", onpremDir, "--output", "json", "create", "op",
+		"--image=ubuntu", "--plan", "--mount-none", "--profile=onprem", "--agent=pi")
+}
+
+// TestJSONContract_ModelsSync writes models-sync.json: a sync against a
+// fake LiteLLM.
+func TestJSONContract_ModelsSync(t *testing.T) {
+	dir := os.Getenv("AGENTCTL_JSON_CONTRACT_DIR")
+	if dir == "" {
+		dir = t.TempDir()
+	}
+	profiles, _ := onprem(t)
+	p := localGuest{fake.New()}
+	for _, args := range [][]string{
+		{"--profile-dir", profiles, "create", "op", "--image=ubuntu", "--mount-none", "--profile=onprem"},
+		{"start", "op"},
+	} {
+		if out, err := executeProvider(t, p, args...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	if out, err := executeStdin(t, p, "sk-test", "secret", "set", "--", "op", "LLM_KEY"); err != nil {
+		t.Fatalf("secret set: %v\n%s", err, out)
+	}
+	writeDoc(t, p, dir, "models-sync.json", "--output", "json", "models", "sync", "--", "op")
+	writeDoc(t, p, dir, "status-onprem.json", "--output", "json", "status", "--", "op")
 }
 
 func writeDoc(t *testing.T, p localGuest, dir, file string, args ...string) {

@@ -140,7 +140,7 @@ func sameRule(a, b provider.AllowRule) bool {
 
 // changeRules reads entries, --allow-file and --allow-preset into allow
 // rules, as create does.
-func changeRules(cmd *cobra.Command, entries []string) ([]provider.AllowRule, error) {
+func changeRules(cmd *cobra.Command, entries []string, denied []string) ([]provider.AllowRule, error) {
 	files, _ := cmd.Flags().GetStringArray("allow-file")
 	presets, _ := cmd.Flags().GetStringSlice("allow-preset")
 	rules, presets, err := allowFlagRules(entries, files, presets)
@@ -153,7 +153,21 @@ func changeRules(cmd *cobra.Command, entries []string) ([]provider.AllowRule, er
 		return nil, err
 	}
 	rules = append(rules, lanHosts...)
-	np := profile.NetworkPolicy{Allow: rules, AllowPresets: presets}
+	np := profile.NetworkPolicy{Allow: rules, AllowPresets: presets, Deny: denied}
+	// An entry you typed that the sandbox's profiles deny is refused; a
+	// preset's denied hosts are left out, and said so.
+	for _, r := range rules {
+		if by, ok := profile.DeniedBy(r.Domain, denied); ok {
+			return nil, fmt.Errorf("%s: the sandbox's profiles deny %s (network.deny / denyPresets), so it can't be allowed", r.Domain, by)
+		}
+	}
+	for _, name := range presets {
+		if pr, ok := profile.LookupPreset(name); ok {
+			if _, dropped := profile.SplitDenied(pr.Allow, denied); len(dropped) > 0 {
+				fmt.Fprintf(cmd.ErrOrStderr(), "agentctl: preset %s: left out %s, denied by the sandbox's profiles\n", name, ruleDomains(dropped))
+			}
+		}
+	}
 	var out []provider.AllowRule
 	for _, r := range np.AllowRules() {
 		out = append(out, provider.AllowRule{Domain: r.Domain, Ports: append([]int(nil), r.Ports...), LAN: r.LAN})
@@ -226,7 +240,11 @@ DNS stay as they were created.`,
 			if err != nil {
 				return err
 			}
-			rules, err := changeRules(cmd, args[1:])
+			rec, err := loadRecord(name)
+			if err != nil {
+				return err
+			}
+			rules, err := changeRules(cmd, args[1:], rec.Deny)
 			if err != nil {
 				return err
 			}
@@ -275,7 +293,7 @@ a preset's rules, and --lan blocks the local network again.`,
 			if err != nil {
 				return err
 			}
-			rules, err := changeRules(cmd, args[1:])
+			rules, err := changeRules(cmd, args[1:], nil)
 			if err != nil {
 				return err
 			}
@@ -317,4 +335,14 @@ a preset's rules, and --lan blocks the local network again.`,
 
 	cmd.AddCommand(show, allow, revoke)
 	return cmd
+}
+
+func ruleDomains(rules []profile.AllowRule) string {
+	var ds []string
+	for _, r := range rules {
+		if !slices.Contains(ds, r.Domain) {
+			ds = append(ds, r.Domain)
+		}
+	}
+	return strings.Join(ds, ", ")
 }
