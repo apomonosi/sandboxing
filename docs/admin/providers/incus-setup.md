@@ -128,8 +128,19 @@ problem and isn't.
   used to. The bootstrap script detects `useradd` (Debian/Ubuntu family) or
   `adduser` (Alpine/busybox family) — images using neither will fail this
   step with a clear error rather than silently staying root-only. It
-  attempts a fixed UID (1500) for predictability and falls back to whatever
-  the OS assigns if that's already taken; the actual result is recorded on
+  gives the user **your uid on the host** (when you are a regular user,
+  uid 1000 to 59999), because Incus shares host folders into the VM with
+  their host owners unchanged: only with the same uid can the sandbox user
+  open a folder that only you may open, such as the `0700` workspace
+  agentctl creates, and git accept the review project as its own. If the
+  image's own account already has that uid (Ubuntu's unused `ubuntu` at
+  1000), that account is renumbered first, with its group and home; it is
+  left alone if anything runs as it, and then the sandbox user gets 1500
+  (or whatever the OS assigns) and `create` warns that such folders are
+  closed to it. A sandbox created by an older agentctl keeps uid 1500:
+  recreate it, or give uid 1500 access to the folder with
+  `setfacl -m u:1500:rwx -m d:u:1500:rwx -m d:u:$(id -u):rwx <folder>`.
+  The actual result is recorded on
   the instance via `incus config get <name> user.agentctl-shell-user`
   (colon-delimited `username:uid:home`), which `shell`/`exec` read back on
   every invocation — agentctl keeps no state of its own here, Incus's own

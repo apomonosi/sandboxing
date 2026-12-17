@@ -70,7 +70,7 @@ func (p *Provider) PreviewCreate(spec provider.InstanceSpec) []provider.Command 
 	if username == "" {
 		username = defaultUsername
 	}
-	cmds = append(cmds, cmd(buildExecArgs(spec.Name, bootstrapUserCommand(username), nil)))
+	cmds = append(cmds, cmd(buildExecArgs(spec.Name, bootstrapUserCommand(username, hostUID()), nil)))
 	if len(spec.Packages) > 0 {
 		cmds = append(cmds, cmd(buildExecArgs(spec.Name, detectPkgMgrCommand(), nil)))
 		cmds = append(cmds, cmd(buildExecArgs(spec.Name, installPackagesCommand("<detected>", spec.Packages), nil)))

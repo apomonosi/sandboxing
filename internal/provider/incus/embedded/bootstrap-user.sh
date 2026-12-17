@@ -1,6 +1,6 @@
 #!/bin/sh
 # Idempotent non-root user bootstrap for a freshly created agentctl sandbox.
-# Invoked as: incus exec <instance> -- sh -s -- <username>, with this
+# Invoked as: incus exec <instance> -- sh -s -- <username> [<host uid>], with this
 # script piped over stdin (see buildBootstrapUserArgs in translate.go) —
 # never templated into a single command-line argument, to avoid any
 # quoting hazards.
@@ -13,7 +13,63 @@
 set -eu
 
 USERNAME="${1:?username required}"
+# $2, when given, is the uid of the host user running agentctl. Incus
+# shares host folders into the VM with their host owners unchanged, so the
+# sandbox user can only use a folder agentctl created for it (mode 0700,
+# owned by the host user) if it has the same uid. Without it, or for a uid
+# outside the regular-user range, the sandbox user gets 1500.
+HOST_UID="${2:-}"
 WANT_UID=1500
+case "$HOST_UID" in
+    ''|*[!0-9]*) ;;
+    *) if [ "$HOST_UID" -ge 1000 ] && [ "$HOST_UID" -lt 60000 ]; then WANT_UID=$HOST_UID; fi ;;
+esac
+
+# uid_in_use UID succeeds when a process runs as UID.
+uid_in_use() {
+    for st in /proc/[0-9]*/status; do
+        [ -r "$st" ] || continue
+        if awk -v u="$1" '$1 == "Uid:" { found = ($2 == u) } END { exit !found }' "$st" 2>/dev/null; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# free_id prints the first number from 1500 up that is neither a uid nor
+# a gid.
+free_id() {
+    n=1500
+    while getent passwd "$n" >/dev/null 2>&1 || getent group "$n" >/dev/null 2>&1; do
+        n=$((n + 1))
+    done
+    echo "$n"
+}
+
+# take_uid gives WANT_UID up for the sandbox user when the image's own
+# account holds it: on a fresh image that is a default login account
+# nobody uses (Ubuntu's "ubuntu" at 1000). The account is kept, only
+# renumbered, together with its own group and home. It is left alone when
+# it isn't a regular account under /home, when anything runs as it, or
+# without usermod; the sandbox user then gets another uid.
+take_uid() {
+    entry=$(getent passwd "$WANT_UID" 2>/dev/null) || return 0
+    other=${entry%%:*}
+    [ "$other" != "$USERNAME" ] || return 0
+    home=$(echo "$entry" | cut -d: -f6)
+    gid=$(echo "$entry" | cut -d: -f4)
+    case "$home" in /home/*) ;; *) return 1 ;; esac
+    command -v usermod >/dev/null 2>&1 || return 1
+    if uid_in_use "$WANT_UID"; then return 1; fi
+    new=$(free_id)
+    usermod -u "$new" "$other" || return 1
+    if [ "$gid" = "$WANT_UID" ] && command -v groupmod >/dev/null 2>&1 &&
+        [ "$(getent group "$gid" | cut -d: -f1)" = "$other" ]; then
+        groupmod -g "$new" "$other" && usermod -g "$new" "$other" 2>/dev/null || true
+        if [ -d "$home" ]; then find "$home" -xdev -gid "$gid" -exec chgrp -h "$new" {} + 2>/dev/null || true; fi
+    fi
+    echo "AGENTCTL_NOTE=the image's account $other moved from uid $WANT_UID to $new, so the sandbox user can have uid $WANT_UID"
+}
 
 # populate_skel fills in any /etc/skel entry the account is missing.
 #
@@ -81,19 +137,38 @@ if id "$USERNAME" >/dev/null 2>&1; then
     exit 0
 fi
 
-# Prefer a fixed UID for predictability; fall back to whatever the OS
-# assigns if it's already taken by a different account on this image.
+# Prefer WANT_UID (the host user's, else 1500). If the image's own account
+# has it, try to move that account; failing that, fall back to 1500, and
+# then to whatever the OS assigns.
 UID_ARG=""
 if command -v getent >/dev/null 2>&1; then
+    if [ "$WANT_UID" != 1500 ] && getent passwd "$WANT_UID" >/dev/null 2>&1; then
+        take_uid || true
+    fi
+    if getent passwd "$WANT_UID" >/dev/null 2>&1; then
+        WANT_UID=1500
+    fi
     if ! getent passwd "$WANT_UID" >/dev/null 2>&1; then
         UID_ARG="$WANT_UID"
     fi
+elif awk -F: -v u="$WANT_UID" '$3 == u { found = 1 } END { exit !found }' /etc/passwd 2>/dev/null; then
+    # No getent to check with, and /etc/passwd has the uid: let the OS pick.
+    UID_ARG=""
 else
     UID_ARG="$WANT_UID"
 fi
+# The user's own group gets the same number when it is free.
+GROUP_ARG=""
+if [ -n "$UID_ARG" ] && command -v getent >/dev/null 2>&1 &&
+    ! getent group "$UID_ARG" >/dev/null 2>&1 && ! getent group "$USERNAME" >/dev/null 2>&1; then
+    GROUP_ARG="$UID_ARG"
+fi
 
 if command -v useradd >/dev/null 2>&1; then
-    if [ -n "$UID_ARG" ]; then
+    if [ -n "$GROUP_ARG" ] && command -v groupadd >/dev/null 2>&1; then
+        groupadd -g "$GROUP_ARG" "$USERNAME"
+        useradd -m -s /bin/bash -u "$UID_ARG" -g "$USERNAME" "$USERNAME"
+    elif [ -n "$UID_ARG" ]; then
         useradd -m -s /bin/bash -u "$UID_ARG" "$USERNAME"
     else
         useradd -m -s /bin/bash "$USERNAME"
@@ -103,7 +178,10 @@ if command -v useradd >/dev/null 2>&1; then
     fi
     write_nopasswd_sudoers
 elif command -v adduser >/dev/null 2>&1; then
-    if [ -n "$UID_ARG" ]; then
+    if [ -n "$GROUP_ARG" ] && command -v addgroup >/dev/null 2>&1; then
+        addgroup -g "$GROUP_ARG" "$USERNAME"
+        adduser -D -s /bin/sh -u "$UID_ARG" -G "$USERNAME" "$USERNAME"
+    elif [ -n "$UID_ARG" ]; then
         adduser -D -s /bin/sh -u "$UID_ARG" "$USERNAME"
     else
         adduser -D -s /bin/sh "$USERNAME"

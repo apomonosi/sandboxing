@@ -128,8 +128,12 @@ func (f *fakeRunner) RunStream(ctx context.Context, name string, args []string, 
 	switch script {
 	case bootstrapUserScript:
 		// Mirrors the real script's last line, so provisionDefaultUser has
-		// something to parse.
-		reply("AGENTCTL_UID=1500\n")
+		// something to parse: the host uid it was given, else 1500.
+		uid := "1500"
+		if n := len(args); n >= 3 && args[n-3] == "--" {
+			uid = args[n-1]
+		}
+		reply("AGENTCTL_UID=" + uid + "\n")
 	case detectPkgMgrScript:
 		mgr := f.pkgMgr
 		switch mgr {

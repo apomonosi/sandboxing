@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -259,9 +260,15 @@ func parseTaggedLine(stdout, prefix string) string {
 // Incus's own per-instance config (userConfigKey) so Exec/Shell can look
 // it up later without agentctl keeping any state of its own. Safe to call
 // on an already-provisioned instance — the script is idempotent.
+//
+// The user gets the host user's uid when it can (see hostUID): Incus
+// shares host folders into the VM with their host owners unchanged, so
+// that is what lets the sandbox user into a folder agentctl created for
+// it, and lets git accept the review project as its own.
 func (p *Provider) provisionDefaultUser(ctx context.Context, name, username string) error {
 	var stdout, stderr bytes.Buffer
-	exitCode, err := p.runner.RunStream(ctx, binary, buildExecArgs(name, bootstrapUserCommand(username), nil),
+	want := hostUID()
+	exitCode, err := p.runner.RunStream(ctx, binary, buildExecArgs(name, bootstrapUserCommand(username, want), nil),
 		strings.NewReader(bootstrapUserScript), &stdout, &stderr)
 	if err != nil {
 		return fmt.Errorf("running user bootstrap script: %w", err)
@@ -273,11 +280,30 @@ func (p *Provider) provisionDefaultUser(ctx context.Context, name, username stri
 	if err != nil {
 		return err
 	}
+	if note := parseTaggedLine(stdout.String(), "AGENTCTL_NOTE="); note != "" {
+		fmt.Fprintf(os.Stderr, "agentctl: incus: %s\n", note)
+	}
+	if want != "" && uid != want {
+		fmt.Fprintf(os.Stderr, "agentctl: incus: warning: the sandbox user %s has uid %s, not your uid %s (the image's account with that uid couldn't be moved): "+
+			"a host folder that only you may open, such as a workspace agentctl created, is closed to it\n", username, uid, want)
+	}
 	home := "/home/" + username
 	if _, _, err := p.run(ctx, buildSetUserConfigArgs(name, username, uid, home)...); err != nil {
 		return fmt.Errorf("recording provisioned user: %w", err)
 	}
 	return nil
+}
+
+// hostUID is the uid of the user running agentctl, for the sandbox user
+// to share, when it is a regular user's: not root or a system account,
+// not nobody, and not on Windows (where os.Getuid is -1). The bootstrap
+// script checks the same range.
+func hostUID() string {
+	uid := os.Getuid()
+	if uid < 1000 || uid >= 60000 {
+		return ""
+	}
+	return strconv.Itoa(uid)
 }
 
 func parseBootstrapUID(stdout string) (string, error) {

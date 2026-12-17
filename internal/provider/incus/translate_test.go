@@ -508,10 +508,15 @@ func TestBuildShellArgs_RootVsNonRoot(t *testing.T) {
 }
 
 func TestBootstrapUserCommand(t *testing.T) {
-	got := bootstrapUserCommand("claude")
+	got := bootstrapUserCommand("claude", "")
 	want := []string{"sh", "-s", "--", "claude"}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("bootstrapUserCommand(\"claude\") = %v, want %v", got, want)
+		t.Errorf("bootstrapUserCommand(\"claude\", \"\") = %v, want %v", got, want)
+	}
+	got = bootstrapUserCommand("claude", "1000")
+	want = []string{"sh", "-s", "--", "claude", "1000"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("bootstrapUserCommand(\"claude\", \"1000\") = %v, want %v", got, want)
 	}
 }
 

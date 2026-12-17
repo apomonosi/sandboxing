@@ -223,9 +223,12 @@ func buildShellArgs(name string, u *execUser) []string {
 // itself must run unprivileged-user-creation as root) to run
 // bootstrapUserScript (embed.go), piped over stdin rather than templated
 // into a single argument to avoid quoting hazards. username arrives as
-// sh's positional $1 via `-s --`.
-func bootstrapUserCommand(username string) []string {
-	return []string{"sh", "-s", "--", username}
+// sh's positional $1 via `-s --`; hostUID, when known, as $2.
+func bootstrapUserCommand(username, hostUID string) []string {
+	if hostUID == "" {
+		return []string{"sh", "-s", "--", username}
+	}
+	return []string{"sh", "-s", "--", username, hostUID}
 }
 
 // detectPkgMgrCommand runs detectPkgMgrScript, which prints one

@@ -212,6 +212,25 @@ Re-running the bootstrap step is safe: it's idempotent and a no-op if the
 user already exists, so retrying `agentctl create` (after deleting the failed
 instance) or a future retry mechanism won't double-provision anything.
 
+## Incus: "Permission denied" on `/workspace`, or git says "detected dubious ownership"
+
+Incus shares host folders into the VM with their host owners unchanged.
+If the sandbox user's uid isn't yours on the host, it can't open a folder
+only you may open (agentctl creates workspaces with mode `0700`), and git
+refuses the review project as someone else's. Compare `id -u` on the host
+with `id` in the sandbox.
+
+agentctl gives the sandbox user your uid (see
+[Incus setup](../admin/providers/incus-setup.md)); sandboxes created by an
+older agentctl have uid 1500, and so does one whose image account with
+your uid couldn't be moved (`create` warns about it). Recreate the
+sandbox, or give uid 1500 access to the folder on the host, checking first
+that no host account has that uid (`getent passwd 1500`):
+
+```bash
+setfacl -m u:1500:rwx -m d:u:1500:rwx -m d:u:$(id -u):rwx ~/agentctl/workspaces/<sandbox>
+```
+
 ## `shell`/`exec` say "Error: VM agent isn't currently running"
 
 `agentctl shell`/`agentctl exec` need the in-guest `incus-agent` to have
