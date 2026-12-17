@@ -2,7 +2,22 @@ import { strict as assert } from "node:assert";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { displaySafe, formatNetworkChange, formatPlan, orderFiles, suggestName, taskFlow, taskSummary, userScopeValue } from "../present";
+import {
+  displaySafe,
+  fileBadge,
+  formatNetworkChange,
+  formatPlan,
+  nextStep,
+  orderFiles,
+  progressLine,
+  reviewTotals,
+  statusText,
+  suggestName,
+  taskFlow,
+  taskStage,
+  taskSummary,
+  userScopeValue,
+} from "../present";
 import { Task, parseCreatePlan } from "../types";
 
 test("displaySafe hides controls and bidi overrides", () => {
@@ -38,11 +53,13 @@ test("taskSummary", () => {
     files: [{ status: "A", path: ".envrc", protected: ".envrc" }],
     uncommitted: [{ status: "??", path: "x" }],
     hostRef: "refs/agentctl/s/t",
+    merged: false,
   };
-  assert.equal(taskSummary(t), "2 commits · 1 uncommitted · 1 protected · not fetched");
-  assert.equal(taskSummary({ ...t, fetched: "c1" }), "2 commits · 1 uncommitted · 1 protected · fetched, newer commits");
-  assert.equal(taskSummary({ ...t, fetched: "c2", uncommitted: [], files: [] }), "2 commits · fetched");
-  assert.equal(taskSummary({ ...t, fetched: "c2", uncommitted: [], files: [], hostAhead: 3 }), "2 commits · fetched · your branch moved on");
+  assert.equal(taskSummary(t), "2 commits · 1 uncommitted · 1 protected · to fetch");
+  assert.equal(taskSummary({ ...t, fetched: "c1" }), "2 commits · 1 uncommitted · 1 protected · 1 new to fetch");
+  assert.equal(taskSummary({ ...t, fetched: "c2", uncommitted: [], files: [] }), "2 commits · ready to merge");
+  assert.equal(taskSummary({ ...t, fetched: "c2", uncommitted: [], files: [], hostAhead: 3 }), "2 commits · ready to merge · your branch moved on");
+  assert.equal(taskSummary({ ...t, fetched: "c2", uncommitted: [], files: [], merged: true }), "2 commits · merged");
   assert.equal(taskSummary({ ...t, commits: [], uncommitted: [], files: [], hostAhead: 3 }), "0 commits");
 
   const flow = taskFlow({ sandbox: "s", hostBranch: "main" }, { ...t, hostAhead: 3 });
@@ -101,4 +118,53 @@ test("formatNetworkChange", () => {
   assert.match(text, /WHOLE local network/);
   const byName = formatNetworkChange({ add: [], addLANHosts: ["llm.corp.example:443"], addPresets: [], revoke: [], openLAN: false, closeLAN: false });
   assert.match(byName, /Allow LAN server by name: llm\.corp\.example:443/);
+});
+
+test("task stages, next steps and totals", () => {
+  const base: Task = {
+    name: "t",
+    worktree: "/w",
+    base: "b",
+    tip: "c2",
+    commits: [
+      { sha: "c2", subject: "two" },
+      { sha: "c1", subject: "one" },
+    ],
+    files: [],
+    uncommitted: [],
+    hostRef: "refs/agentctl/s/t",
+    merged: false,
+  };
+  const empty = { ...base, commits: [], tip: "b" };
+  const toFetch = base;
+  const toMerge = { ...base, fetched: "c2", hostAhead: 0 };
+  const movedOn = { ...base, fetched: "c2", hostAhead: 2 };
+  const merged = { ...base, fetched: "c2", merged: true };
+  assert.deepEqual([empty, toFetch, toMerge, movedOn, merged].map(taskStage), ["empty", "toFetch", "toMerge", "movedOn", "merged"]);
+
+  const l = { hostBranch: "main" };
+  assert.equal(nextStep(l, empty).command, "agentctl.openAgent");
+  assert.deepEqual([nextStep(l, toFetch).label, nextStep(l, toFetch).command], ["Next: fetch 2 commits", "agentctl.fetch"]);
+  assert.equal(nextStep(l, { ...base, fetched: "c1" }).label, "Next: fetch 1 commit");
+  assert.equal(nextStep(l, toMerge).label, "Next: merge into branch main");
+  assert.match(nextStep(l, movedOn).label, /with a merge commit/);
+  assert.match(nextStep(l, movedOn).tooltip, /2 commits the task doesn't have/);
+  assert.equal(nextStep(l, merged).command, "agentctl.newTask");
+  assert.equal(nextStep(l, { ...merged, uncommitted: [{ status: "??", path: "x" }] }).command, undefined);
+
+  assert.equal(progressLine(toMerge), "✓ committed (2)  →  ✓ fetched  →  ○ merged");
+  assert.equal(progressLine(empty), "○ committed (0)  →  ○ fetched  →  ○ merged");
+
+  const t = reviewTotals([{ tasks: [empty, toFetch, toMerge] }, { tasks: [movedOn, merged] }]);
+  assert.deepEqual(t, { sandboxes: 2, tasks: 5, toFetch: 1, toMerge: 2, movedOn: 1 });
+  assert.equal(statusText(t), "$(vm-running) agentctl: $(cloud-download) 1 to fetch  $(git-merge) 2 to merge");
+  assert.equal(statusText(reviewTotals([{ tasks: [merged] }])), "$(vm-running) agentctl: up to date");
+  assert.equal(statusText(reviewTotals([])), "$(vm) agentctl");
+});
+
+test("fileBadge", () => {
+  assert.deepEqual(
+    ["M", "A", "D", "R100", "??", " M"].map((s) => fileBadge(s).badge),
+    ["M", "A", "D", "R", "U", "M"],
+  );
 });

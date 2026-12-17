@@ -13,7 +13,9 @@ import {
   NetworkRule,
   Preset,
   VersionInfo,
+  ImageSuggestions,
   parseChangesListing,
+  parseImageSuggestions,
   parseCreatePlan,
   parseInstance,
   parseInstances,
@@ -72,6 +74,23 @@ export interface CreateRequest {
   allowLAN?: boolean;
   /** --allow-lan-host: a server on the local network reached by name, host:port. */
   allowLANHosts?: string[];
+  /**
+   * Host directories besides the project: "profile" keeps the profile's
+   * own mounts; a list (possibly empty) is exactly these. Default: none.
+   */
+  mounts?: MountRequest[] | "profile";
+}
+
+/** A host directory to mount. guest defaults to the same path. */
+export interface MountRequest {
+  host: string;
+  guest?: string;
+  writable: boolean;
+}
+
+/** --mount's form: host[:guest]:w|ro. */
+export function mountFlag(m: MountRequest): string {
+  return `${m.host}${m.guest ? `:${m.guest}` : ""}:${m.writable ? "w" : "ro"}`;
 }
 
 const MAX_BUFFER = 64 * 1024 * 1024;
@@ -179,23 +198,33 @@ export class Agentctl {
     for (const p of req.profiles ?? []) {
       args.push(`--profile=${p}`);
     }
+    // --mount-only replaces the profile's mounts with exactly these;
+    // --mount-none drops them. Neither touches the review mount.
+    const extra = req.mounts === "profile" ? undefined : (req.mounts ?? []);
+    const only = extra?.map(mountFlag) ?? [];
     switch (req.mode) {
       case "review":
         if (!req.project) {
           throw new Error("review mode needs a project");
         }
-        // --mount-none drops the profile's mounts, not the review mount.
-        args.push("--mount-none", `--mount-review=${req.project}`);
         break;
       case "live":
         if (!req.project) {
           throw new Error("live mode needs a project");
         }
-        args.push(`--mount-only=${req.project}:w`);
+        if (!extra) {
+          throw new Error("live mode names its mounts");
+        }
+        only.unshift(`${req.project}:w`);
         break;
       case "isolated":
-        args.push("--mount-none");
         break;
+    }
+    if (extra) {
+      args.push(...(only.length > 0 ? only.map((m) => `--mount-only=${m}`) : ["--mount-none"]));
+    }
+    if (req.mode === "review") {
+      args.push(`--mount-review=${req.project}`);
     }
     for (const a of req.allow ?? []) {
       args.push(`--allow=${a}`);
@@ -224,6 +253,10 @@ export class Agentctl {
 
   create(req: CreateRequest): Promise<RunResult> {
     return this.run(Agentctl.createArgs(req));
+  }
+
+  images(): Promise<ImageSuggestions> {
+    return this.json(["image", "suggest"], parseImageSuggestions);
   }
 
   presets(): Promise<Preset[]> {

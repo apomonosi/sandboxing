@@ -87,6 +87,42 @@ test("merge and create flags", { skip }, async () => {
   ]);
 });
 
+test("createArgs: extra folders and the profile's own", () => {
+  const scratch = { host: "/data/scratch", writable: true };
+  const cases = { host: "/data/cases", guest: "/cases", writable: false };
+  assert.deepEqual(Agentctl.createArgs({ name: "r", image: "i", project: "/p", mode: "review", mounts: [scratch, cases] }), [
+    "create",
+    "--image=i",
+    "--mount-only=/data/scratch:w",
+    "--mount-only=/data/cases:/cases:ro",
+    "--mount-review=/p",
+    "--",
+    "r",
+  ]);
+  assert.deepEqual(Agentctl.createArgs({ name: "r", image: "i", project: "/p", mode: "review", mounts: "profile" }), [
+    "create",
+    "--image=i",
+    "--mount-review=/p",
+    "--",
+    "r",
+  ]);
+  assert.deepEqual(Agentctl.createArgs({ name: "l", image: "i", project: "/p", mode: "live", mounts: [scratch] }), [
+    "create",
+    "--image=i",
+    "--mount-only=/p:w",
+    "--mount-only=/data/scratch:w",
+    "--",
+    "l",
+  ]);
+  assert.deepEqual(Agentctl.createArgs({ name: "x", image: "i", mode: "isolated", mounts: [] }), [
+    "create",
+    "--image=i",
+    "--mount-none",
+    "--",
+    "x",
+  ]);
+});
+
 test("plan asks for JSON and parses it", { skip }, async () => {
   stdout(fs.readFileSync(path.join(__dirname, "..", "..", "src", "test", "fixtures", "plan-review.json"), "utf8"));
   const plan = await new Agentctl({ bin }).plan({ name: "demo", image: "i", mode: "isolated" });

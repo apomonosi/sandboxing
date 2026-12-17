@@ -8,11 +8,11 @@
     {
       "name": "default",
       "worktree": "/tmp/T/004/tmp/T/003/proj.agentctl/default",
-      "base": "f812a6f350478c7673cf03cb89eba3af7f80c1e1",
-      "tip": "1ddbcc8a6d16c38107f362e402f8fcea2b01a6d3",
+      "base": "eb1c3edabfb02f746d3fdcfe245b93b15912a2a6",
+      "tip": "0ef2f104f171aab53ff0bcca2a00182e93d837c6",
       "commits": [
         {
-          "sha": "1ddbcc8a6d16c38107f362e402f8fcea2b01a6d3",
+          "sha": "0ef2f104f171aab53ff0bcca2a00182e93d837c6",
           "subject": "add main"
         }
       ],
@@ -39,8 +39,8 @@
     {
       "name": "second",
       "worktree": "/tmp/T/004/tmp/T/003/proj.agentctl/second",
-      "base": "f812a6f350478c7673cf03cb89eba3af7f80c1e1",
-      "tip": "f812a6f350478c7673cf03cb89eba3af7f80c1e1",
+      "base": "eb1c3edabfb02f746d3fdcfe245b93b15912a2a6",
+      "tip": "eb1c3edabfb02f746d3fdcfe245b93b15912a2a6",
       "commits": [],
       "files": [],
       "uncommitted": [],

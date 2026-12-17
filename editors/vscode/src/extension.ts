@@ -1,8 +1,10 @@
 import * as vscode from "vscode";
+import * as path from "node:path";
 import {
   Agentctl,
   AgentctlError,
   CreateRequest,
+  MountRequest,
   ShowFrom,
   allowEntryProblem,
   lanEntryProblem,
@@ -11,10 +13,21 @@ import {
   splitAllowEntries,
   validName,
 } from "./agentctl";
-import { branchName, displaySafe, formatNetworkChange, formatPlan, protectedFiles, suggestName } from "./present";
+import { folderProblem } from "./folders";
+import {
+  branchName,
+  displaySafe,
+  formatNetworkChange,
+  formatPlan,
+  protectedFiles,
+  reviewTotals,
+  statusText,
+  suggestName,
+  taskStage,
+} from "./present";
 import { readSettings } from "./settings";
-import { ChangesTree, Node, SandboxTree } from "./trees";
-import { ChangesListing, CreatePlan, Task } from "./types";
+import { ChangeDecorations, ChangesTree, Node, SandboxTree } from "./trees";
+import { ChangesListing, CreatePlan, FileChange, Instance, PlanMount, Task } from "./types";
 
 const SCHEME = "agentctl-review";
 
@@ -29,12 +42,48 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const sandboxes = new SandboxTree(client);
   const changes = new ChangesTree(client, () => sandboxes.instances);
-  const changesView = vscode.window.createTreeView("agentctl.changes", { treeDataProvider: changes });
+  const changesView = vscode.window.createTreeView("agentctl.changes", { treeDataProvider: changes, canSelectMany: true });
+  const sandboxesView = vscode.window.createTreeView("agentctl.sandboxes", { treeDataProvider: sandboxes });
+  const status = vscode.window.createStatusBarItem("agentctl.status", vscode.StatusBarAlignment.Left, 50);
+  status.name = "agentctl";
+  status.command = "agentctl.changes.focus";
   context.subscriptions.push(
     output,
-    vscode.window.createTreeView("agentctl.sandboxes", { treeDataProvider: sandboxes }),
+    sandboxesView,
     changesView,
+    status,
+    vscode.window.registerFileDecorationProvider(new ChangeDecorations()),
   );
+
+  // What's waiting for you across every review sandbox: in the status bar
+  // and as a badge on the agentctl icon.
+  const updateStatus = (): void => {
+    const listings = changes.listings();
+    const t = reviewTotals(listings);
+    if (sandboxes.instances.length === 0) {
+      status.hide();
+      changesView.badge = undefined;
+      return;
+    }
+    status.text = statusText(t);
+    status.backgroundColor = t.movedOn > 0 ? new vscode.ThemeColor("statusBarItem.warningBackground") : undefined;
+    const md = new vscode.MarkdownString(undefined, true);
+    md.appendMarkdown(`**agentctl**: ${sandboxes.instances.length} sandbox(es), ${t.sandboxes} in review mode running\n\n`);
+    for (const l of listings) {
+      for (const task of l.tasks) {
+        md.appendText(`${l.sandbox} / ${task.name}: ${taskStage(task)}\n`);
+      }
+    }
+    if (t.movedOn > 0) {
+      md.appendMarkdown("\n$(warning) Your branch has moved on since some tasks started: merging them makes a merge commit.");
+    }
+    md.appendMarkdown("\n\nClick to open Sandbox Changes.");
+    status.tooltip = md;
+    status.show();
+    const waiting = t.toFetch + t.toMerge;
+    changesView.badge = waiting > 0 ? { value: waiting, tooltip: `${t.toFetch} task(s) to fetch, ${t.toMerge} to merge` } : undefined;
+  };
+  context.subscriptions.push(changes.onDidChangeTreeData(updateStatus), sandboxes.onDidChangeTreeData(updateStatus));
 
   let versionChecked = false;
   const refresh = async (): Promise<void> => {
@@ -48,6 +97,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     await sandboxes.reload();
     await changes.reload();
+    updateStatus();
   };
 
   // The Changes view refreshes on a timer while it's visible, so commits
@@ -94,25 +144,114 @@ export function activate(context: vscode.ExtensionContext): void {
     );
   };
 
+  // Every command takes its target from where it was run: the item
+  // clicked (inline or right-click, with the multi-selection), else the
+  // selection in the views (Command Palette, keybinding), else a picker.
+  const selected = (): Node | undefined => changesView.selection[0] ?? sandboxesView.selection[0];
+  const sandboxArg = async (n: Node | undefined, want: (i: Instance) => boolean, what: string): Promise<string | undefined> => {
+    const from = n ?? selected();
+    const name = from ? sandboxNameOf(from) : undefined;
+    if (name) {
+      return name;
+    }
+    const fits = sandboxes.instances.filter(want);
+    if (fits.length === 1) {
+      return fits[0].name;
+    }
+    if (fits.length === 0) {
+      throw new Error(`no sandbox to ${what}`);
+    }
+    const pick = await vscode.window.showQuickPick(
+      fits.map((i) => ({ label: displaySafe(i.name), description: `${i.status} · ${i.mode}`, name: i.name })),
+      { title: `Sandbox to ${what}` },
+    );
+    return pick?.name;
+  };
+  const taskArg = async (n: Node | undefined, what: string, want: (t: Task) => boolean = () => true): Promise<TaskRef | undefined> => {
+    const from = n ?? selected();
+    if (from && "task" in from && "listing" in from) {
+      return { listing: from.listing, task: from.task };
+    }
+    const all = changes.listings().flatMap((listing) => listing.tasks.filter(want).map((task) => ({ listing, task })));
+    if (all.length === 1) {
+      return all[0];
+    }
+    if (all.length === 0) {
+      throw new Error(`no task to ${what} in a running review sandbox`);
+    }
+    const pick = await vscode.window.showQuickPick(
+      all.map((r) => ({
+        label: displaySafe(r.task.name),
+        description: `${displaySafe(r.listing.sandbox)} · ${taskStage(r.task)}`,
+        ref: r,
+      })),
+      { title: `Task to ${what}` },
+    );
+    return pick?.ref;
+  };
+  /** The changed files a command acts on: the clicked or selected ones, of one task. */
+  const fileArgs = async (n: Node | undefined, nodes: Node[] | undefined, uncommitted: boolean, what: string): Promise<FileRef | undefined> => {
+    let picked = (nodes && nodes.length > 0 ? nodes : n ? [n] : [...changesView.selection]).filter(
+      (x): x is Extract<Node, { kind: "file" }> => x.kind === "file" && x.uncommitted === uncommitted,
+    );
+    if (picked.length > 0) {
+      const first = picked[0];
+      picked = picked.filter((x) => x.listing.sandbox === first.listing.sandbox && x.task.name === first.task.name);
+      return { listing: first.listing, task: first.task, files: picked.map((x) => x.file) };
+    }
+    const ref = await taskArg(undefined, what, (t) => (uncommitted ? t.uncommitted : t.files).length > 0);
+    if (!ref) {
+      return undefined;
+    }
+    const files = await vscode.window.showQuickPick(
+      (uncommitted ? ref.task.uncommitted : ref.task.files).map((f) => ({
+        label: displaySafe(f.path),
+        description: f.protected ? `${f.status} · PROTECTED` : f.status,
+        file: f,
+      })),
+      { title: `Files to ${what}`, canPickMany: uncommitted },
+    );
+    if (!files) {
+      return undefined;
+    }
+    const list = Array.isArray(files) ? files : [files];
+    return list.length > 0 ? { ...ref, files: list.map((f) => f.file) } : undefined;
+  };
+
   register("agentctl.refresh", refresh);
+  register("agentctl.walkthrough", () =>
+    vscode.commands.executeCommand("workbench.action.openWalkthrough", `${context.extension.id}#gettingStarted`, false),
+  );
   register("agentctl.setup", () =>
     vscode.env.openExternal(vscode.Uri.parse("https://github.com/apomonosi/sandboxing/blob/main/docs/user/installation.md")),
   );
 
-  register("agentctl.start", (n: Node) =>
-    withProgress(`Starting ${sandboxOf(n)}`, async () => {
-      log(await client().start(sandboxOf(n)));
+  const startSandbox = (name: string): Thenable<void> =>
+    withProgress(`Starting ${name}`, async () => {
+      log(await client().start(name));
       await refresh();
-    }),
-  );
-  register("agentctl.stop", (n: Node) =>
-    withProgress(`Stopping ${sandboxOf(n)}`, async () => {
-      log(await client().stop(sandboxOf(n)));
+    });
+  register("agentctl.start", async (n?: Node) => {
+    const name = await sandboxArg(n, (i) => i.status !== "running", "start");
+    if (name) {
+      await startSandbox(name);
+    }
+  });
+  register("agentctl.stop", async (n?: Node) => {
+    const name = await sandboxArg(n, (i) => i.status === "running", "stop");
+    if (!name) {
+      return;
+    }
+    await withProgress(`Stopping ${name}`, async () => {
+      log(await client().stop(name));
       await refresh();
-    }),
-  );
-  register("agentctl.delete", async (n: Node) => {
-    const name = sandboxOf(n);
+    });
+  });
+  register("agentctl.delete", async (n?: Node) => {
+    const name = await sandboxArg(n, () => true, "delete");
+    if (!name) {
+      return;
+    }
     const ok = await vscode.window.showWarningMessage(
       `Delete sandbox ${displaySafe(name)}?`,
       { modal: true, detail: "The VM and everything in it go, including task branches you haven't fetched." },
@@ -126,13 +265,20 @@ export function activate(context: vscode.ExtensionContext): void {
       await refresh();
     });
   });
-  register("agentctl.status", async (n: Node) => {
-    const inst = await client().status(sandboxOf(n));
+  register("agentctl.status", async (n?: Node) => {
+    const name = await sandboxArg(n, () => true, "show");
+    if (!name) {
+      return;
+    }
+    const inst = await client().status(name);
     output.appendLine(JSON.stringify(inst, null, 2));
     output.show(true);
   });
-  register("agentctl.shell", (n: Node) => {
-    const name = sandboxOf(n);
+  register("agentctl.shell", async (n?: Node) => {
+    const name = await sandboxArg(n, (i) => i.status === "running", "open a shell in");
+    if (!name) {
+      return;
+    }
     const c = client();
     const t = vscode.window.createTerminal({
       name: `sandbox: ${displaySafe(name, 40)}`,
@@ -144,11 +290,49 @@ export function activate(context: vscode.ExtensionContext): void {
     t.show();
   });
 
-  register("agentctl.editNetwork", (n: Node) => editNetwork(client(), sandboxOf(n)));
-  register("agentctl.create", () => createWizard(client, refresh, context.workspaceState));
+  register("agentctl.editNetwork", async (n?: Node) => {
+    const name = await sandboxArg(n, () => true, "change the network access of");
+    if (name) {
+      await editNetwork(client(), name);
+    }
+  });
+  register("agentctl.create", async () => {
+    const made = await createWizard(client, refresh, context.workspaceState, context.globalState);
+    if (!made) {
+      return;
+    }
+    if (made.agent) {
+      // The agent terminal runs the agent installed here, without asking.
+      await context.workspaceState.update(`agent:${made.name}`, made.agent);
+    }
+    const startAndOpen = "Start and Open Agent";
+    const pick = await vscode.window.showInformationMessage(
+      made.mode === "review"
+        ? `Sandbox ${displaySafe(made.name)} is created. Starting it clones your project into it; the agent then works on task "default" (branch agent/default).`
+        : `Sandbox ${displaySafe(made.name)} is created.`,
+      ...(made.mode === "review" && made.agent ? [startAndOpen] : ["Start"]),
+    );
+    if (pick === startAndOpen || pick === "Start") {
+      await startSandbox(made.name);
+    }
+    if (pick === startAndOpen) {
+      const listing = changes.listing(made.name);
+      const task = listing?.tasks.find((t) => t.name === "default") ?? listing?.tasks[0];
+      if (listing && task) {
+        await terminals.open(client(), listing, task);
+      }
+    }
+  });
 
-  register("agentctl.newTask", async (n: Node) => {
-    const name = sandboxOf(n);
+  register("agentctl.newTask", async (n?: Node) => {
+    const name = await sandboxArg(
+      n,
+      (i) => i.mode === "review" && i.status === "running",
+      "start a task in",
+    );
+    if (!name) {
+      return;
+    }
     const task = await vscode.window.showInputBox({
       title: `New task in ${displaySafe(name)}`,
       prompt: "Task name: becomes the branch agent/<name> in the sandbox",
@@ -168,13 +352,19 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   });
 
-  register("agentctl.openAgent", (n: Node) => {
-    const { listing, task } = taskOf(n);
-    return terminals.open(client(), listing, task);
+  register("agentctl.openAgent", async (n?: Node) => {
+    const ref = await taskArg(n, "open the agent for");
+    if (ref) {
+      await terminals.open(client(), ref.listing, ref.task);
+    }
   });
 
-  register("agentctl.deleteTask", async (n: Node) => {
-    const { listing, task } = taskOf(n);
+  register("agentctl.deleteTask", async (n?: Node) => {
+    const ref = await taskArg(n, "delete");
+    if (!ref) {
+      return;
+    }
+    const { listing, task } = ref;
     const unfetched = task.commits.length > 0 && task.fetched !== task.tip;
     const ok = await vscode.window.showWarningMessage(
       `Delete task ${displaySafe(task.name)} in ${displaySafe(listing.sandbox)}?`,
@@ -196,18 +386,45 @@ export function activate(context: vscode.ExtensionContext): void {
     });
   });
 
-  register("agentctl.fetch", async (n: Node) => {
+  register("agentctl.fetch", async (n?: Node) => {
     requireTrust();
-    const { listing, task } = taskOf(n);
+    const ref = await taskArg(n, "fetch", (t) => taskStage(t) === "toFetch");
+    if (!ref) {
+      return;
+    }
+    const { listing, task } = ref;
     await withProgress(`Fetching ${task.name}`, async () => {
       log(await client().fetch(listing.sandbox, task.name));
-      await changes.reload();
+      await refresh();
     });
+    const now = changes.listing(listing.sandbox)?.tasks.find((t) => t.name === task.name) ?? task;
+    const pick = await vscode.window.showInformationMessage(
+      `Fetched task ${displaySafe(task.name)} into ${now.hostRef}. Your branch and files are unchanged until you merge.`,
+      "Review Changes",
+      "Merge…",
+    );
+    const fresh: TaskRef = { listing: changes.listing(listing.sandbox) ?? listing, task: now };
+    if (pick === "Review Changes") {
+      await reviewTask(fresh);
+    } else if (pick === "Merge…") {
+      await vscode.commands.executeCommand("agentctl.merge", { kind: "task", ...fresh });
+    }
   });
 
-  register("agentctl.merge", async (n: Node) => {
+  register("agentctl.review", async (n?: Node) => {
+    const ref = await taskArg(n, "review", (t) => t.files.length > 0);
+    if (ref) {
+      await reviewTask(ref);
+    }
+  });
+
+  register("agentctl.merge", async (n?: Node) => {
     requireTrust();
-    const { listing, task } = taskOf(n);
+    const ref = await taskArg(n, "merge", (t) => t.commits.length > 0 && !t.merged);
+    if (!ref) {
+      return;
+    }
+    const { listing, task } = ref;
     if (task.commits.length === 0) {
       void vscode.window.showInformationMessage(`Task ${displaySafe(task.name)} has no commits to merge.`);
       return;
@@ -271,15 +488,35 @@ export function activate(context: vscode.ExtensionContext): void {
         log(await client().fetch(listing.sandbox, task.name));
       }
       log(await client().merge(listing.sandbox, task.name, { mergeCommit: how.mergeCommit, allowProtected }));
-      await changes.reload();
+      await refresh();
     });
+    const pick = await vscode.window.showInformationMessage(
+      `Merged task ${displaySafe(task.name)} into ${into}${how.mergeCommit ? " with a merge commit" : ""}.`,
+      "Open Source Control",
+      "New Task…",
+    );
+    if (pick === "Open Source Control") {
+      await vscode.commands.executeCommand("workbench.view.scm");
+    } else if (pick === "New Task…") {
+      await vscode.commands.executeCommand("agentctl.newTask", { kind: "reviewSandbox", inst: { name: listing.sandbox } });
+    }
   });
 
-  register("agentctl.openDiff", async (n: Node) => {
-    if (n.kind !== "file") {
+  register("agentctl.openDiff", async (n?: Node, nodes?: Node[]) => {
+    const target = n?.kind === "file" ? n : undefined;
+    let uncommitted = target?.uncommitted ?? false;
+    let ref: FileRef | undefined;
+    if (target) {
+      ref = { listing: target.listing, task: target.task, files: [target.file] };
+    } else {
+      ref = (await fileArgs(undefined, nodes, false, "open")) ?? undefined;
+    }
+    if (!ref) {
       return;
     }
-    const { listing, task, file, uncommitted } = n;
+    const { listing, task } = ref;
+    const file = ref.files[0];
+    uncommitted = target ? uncommitted : false;
     const left: ShowFrom = uncommitted ? "tip" : "base";
     const right: ShowFrom = uncommitted ? "worktree" : "tip";
     const title = `${displaySafe(file.path, 80)} (${displaySafe(task.name, 30)}: ${uncommitted ? "committed ↔ uncommitted" : "start ↔ last commit"})`;
@@ -292,16 +529,25 @@ export function activate(context: vscode.ExtensionContext): void {
     );
   });
 
-  register("agentctl.apply", async (n: Node) => {
+  register("agentctl.apply", async (n?: Node, nodes?: Node[]) => {
     requireTrust();
-    if (n.kind !== "file") {
+    const ref = await fileArgs(n, nodes, true, "accept into your workspace");
+    if (!ref) {
       return;
     }
+    const prot = ref.files.filter((f) => f.protected);
     let allowProtected = false;
-    if (n.file.protected) {
+    if (prot.length > 0) {
       const ok = await vscode.window.showWarningMessage(
-        `${displaySafe(n.file.path)} is a protected path (${displaySafe(n.file.protected)}).`,
-        { modal: true, detail: "Tools on your machine run or read it. Accept it only if you've read the change." },
+        prot.length === 1
+          ? `${displaySafe(prot[0].path)} is a protected path (${displaySafe(prot[0].protected ?? "")}).`
+          : `${prot.length} of these files are protected paths.`,
+        {
+          modal: true,
+          detail:
+            "Tools on your machine run or read them. Accept them only if you've read the change.\n\n" +
+            prot.map((f) => `  ${displaySafe(f.path)}`).join("\n"),
+        },
         "Accept Anyway",
       );
       if (ok !== "Accept Anyway") {
@@ -309,24 +555,48 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       allowProtected = true;
     }
-    log(await client().apply(n.listing.sandbox, n.task.name, [n.file.path], allowProtected));
-    await changes.reload();
+    log(await client().apply(ref.listing.sandbox, ref.task.name, ref.files.map((f) => f.path), allowProtected));
+    await refresh();
+    void vscode.window.showInformationMessage(
+      ref.files.length === 1
+        ? `Copied ${displaySafe(ref.files[0].path)} into your workspace, uncommitted.`
+        : `Copied ${ref.files.length} files into your workspace, uncommitted.`,
+    );
   });
 
-  register("agentctl.discard", async (n: Node) => {
-    if (n.kind !== "file") {
+  register("agentctl.discard", async (n?: Node, nodes?: Node[]) => {
+    const ref = await fileArgs(n, nodes, true, "discard in the sandbox");
+    if (!ref) {
       return;
     }
     const ok = await vscode.window.showWarningMessage(
-      `Discard the sandbox's uncommitted change to ${displaySafe(n.file.path)}?`,
+      ref.files.length === 1
+        ? `Discard the sandbox's uncommitted change to ${displaySafe(ref.files[0].path)}?`
+        : `Discard the sandbox's uncommitted changes to ${ref.files.length} files?`,
       { modal: true, detail: "This changes the task's worktree in the sandbox, not your files." },
       "Discard",
     );
     if (ok !== "Discard") {
       return;
     }
-    log(await client().discard(n.listing.sandbox, n.task.name, [n.file.path]));
-    await changes.reload();
+    log(await client().discard(ref.listing.sandbox, ref.task.name, ref.files.map((f) => f.path)));
+    await refresh();
+  });
+
+  register("agentctl.revealFolder", async (n?: Node) => {
+    if (n?.kind === "mount") {
+      await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(n.mount.host_path));
+    }
+  });
+  register("agentctl.copyFolderPath", async (n?: Node) => {
+    if (n?.kind === "mount") {
+      await vscode.env.clipboard.writeText(n.mount.host_path);
+    }
+  });
+  register("agentctl.openFolderInNewWindow", async (n?: Node) => {
+    if (n?.kind === "mount") {
+      await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(n.mount.host_path), { forceNewWindow: true });
+    }
   });
 
   void refresh();
@@ -342,18 +612,59 @@ function safeSettings(): ReturnType<typeof readSettings> | undefined {
   }
 }
 
-function sandboxOf(n: Node | undefined): string {
-  if (n && (n.kind === "sandbox" || n.kind === "reviewSandbox")) {
-    return n.inst.name;
-  }
-  throw new Error("pick a sandbox in the agentctl view");
+interface TaskRef {
+  listing: ChangesListing;
+  task: Task;
 }
 
-function taskOf(n: Node | undefined): { listing: ChangesListing; task: Task } {
-  if (n && (n.kind === "task" || n.kind === "group" || n.kind === "file")) {
-    return { listing: n.listing, task: n.task };
+interface FileRef extends TaskRef {
+  files: FileChange[];
+}
+
+/** The sandbox a node belongs to, whichever view it's in. */
+function sandboxNameOf(n: Node): string | undefined {
+  switch (n.kind) {
+    case "sandbox":
+    case "reviewSandbox":
+    case "mount":
+      return n.inst.name;
+    case "task":
+    case "next":
+    case "group":
+    case "file":
+      return n.listing.sandbox;
+    default:
+      return undefined;
   }
-  throw new Error("pick a task in the Sandbox Changes view");
+}
+
+/**
+ * Every changed file of a task, side by side from the task's start to its
+ * last commit, in one multi-file diff editor (as Source Control does).
+ */
+async function reviewTask(ref: TaskRef): Promise<void> {
+  const { listing, task } = ref;
+  if (task.files.length === 0) {
+    void vscode.window.showInformationMessage(`Task ${displaySafe(task.name)} has no committed changes yet.`);
+    return;
+  }
+  const resources = task.files.map((f) => [
+    reviewUri(listing.sandbox, task.name, f.path, "tip"),
+    reviewUri(listing.sandbox, task.name, f.path, "base"),
+    reviewUri(listing.sandbox, task.name, f.path, "tip"),
+  ]);
+  try {
+    await vscode.commands.executeCommand("vscode.changes", `${displaySafe(task.name, 40)}: start ↔ last commit`, resources);
+  } catch {
+    // An older VS Code without the multi-file diff editor: the first file.
+    const f = task.files[0];
+    await vscode.commands.executeCommand(
+      "vscode.diff",
+      reviewUri(listing.sandbox, task.name, f.path, "base"),
+      reviewUri(listing.sandbox, task.name, f.path, "tip"),
+      displaySafe(f.path, 80),
+    );
+  }
 }
 
 /**
@@ -460,7 +771,18 @@ class AgentTerminals implements vscode.Disposable {
   }
 }
 
-async function createWizard(client: () => Agentctl, refresh: () => Promise<void>, state: vscode.Memento): Promise<void> {
+interface Created {
+  name: string;
+  mode: CreateRequest["mode"];
+  agent?: string;
+}
+
+async function createWizard(
+  client: () => Agentctl,
+  refresh: () => Promise<void>,
+  state: vscode.Memento,
+  global: vscode.Memento,
+): Promise<Created | undefined> {
   requireTrust();
   const folders = vscode.workspace.workspaceFolders ?? [];
   const folder =
@@ -516,21 +838,22 @@ async function createWizard(client: () => Agentctl, refresh: () => Promise<void>
   }
   const agent = agentPick.label === "None" ? undefined : agentPick.label;
 
-  let image = s.defaultImage;
+  const c = client();
+  const image = s.defaultImage || (await pickImage(c, global));
   if (!image) {
-    image =
-      (await vscode.window.showInputBox({
-        title: "Image",
-        prompt: "e.g. images:ubuntu/24.04 (Incus) or template://ubuntu-lts (Lima). Set agentctl.defaultImage to skip this.",
-      })) ?? "";
-    if (!image) {
-      return;
-    }
+    return;
   }
 
-  const c = client();
   let profile = await pickProfile(c);
   if (profile === undefined) {
+    return;
+  }
+
+  // Folders besides the project: the profile's own (a team's scratch or
+  // data directory, the default profile's workspace) and any you add.
+  const folderKey = `folders:${project}`;
+  let dataFolders = await pickFolders(c, { name, image, profile, project }, state.get<FolderChoice>(folderKey));
+  if (!dataFolders) {
     return;
   }
 
@@ -548,7 +871,7 @@ async function createWizard(client: () => Agentctl, refresh: () => Promise<void>
       return;
     }
     net = picked;
-    req = { name, image, project, mode: mode.value, agent, profiles: profile ? [profile] : [], ...net };
+    req = { name, image, project, mode: mode.value, agent, profiles: profile ? [profile] : [], ...net, mounts: dataFolders.mounts };
     try {
       plan = await c.plan(req);
       break;
@@ -557,6 +880,7 @@ async function createWizard(client: () => Agentctl, refresh: () => Promise<void>
         displaySafe(e instanceof Error ? e.message : String(e), 600),
         { modal: true },
         "Edit Network Access",
+        "Edit Folders",
         "Choose Another Profile",
       );
       if (again === "Choose Another Profile") {
@@ -565,12 +889,25 @@ async function createWizard(client: () => Agentctl, refresh: () => Promise<void>
           return;
         }
         profile = other;
+        // Its own folders may differ: ask again.
+        const f = await pickFolders(c, { name, image, profile, project }, dataFolders);
+        if (!f) {
+          return;
+        }
+        dataFolders = f;
+      } else if (again === "Edit Folders") {
+        const other = await pickFolders(c, { name, image, profile, project }, dataFolders);
+        if (!other) {
+          return;
+        }
+        dataFolders = other;
       } else if (again !== "Edit Network Access") {
         return;
       }
     }
   }
   await state.update(netKey, net);
+  await state.update(folderKey, dataFolders);
   const ok = await vscode.window.showWarningMessage(
     `Create sandbox ${displaySafe(name)}?`,
     { modal: true, detail: formatPlan(plan) },
@@ -583,14 +920,204 @@ async function createWizard(client: () => Agentctl, refresh: () => Promise<void>
     log(await c.create(req));
     await refresh();
   });
-  if (!agent) {
-    return;
+  return { name, mode: mode.value, agent };
+}
+
+/**
+ * The image to create from, in the backend's own spelling: agentctl lists
+ * the common ones for the backend in use (and, for Lima, the templates
+ * the installed Lima has). Another reference can still be typed.
+ */
+async function pickImage(c: Agentctl, global: vscode.Memento): Promise<string | undefined> {
+  type ImageItem = vscode.QuickPickItem & { ref?: string; other?: boolean };
+  let items: ImageItem[] = [];
+  let provider = "";
+  try {
+    const sug = await c.images();
+    provider = sug.provider;
+    const last = global.get<string>(`image:${provider}`);
+    const common = sug.images.filter((i) => i.source === "agentctl");
+    const more = sug.images.filter((i) => i.source !== "agentctl");
+    const item = (i: (typeof sug.images)[number]): ImageItem => ({
+      label: `${i.recommended ? "$(star-full) " : ""}${displaySafe(i.label)}`,
+      description: displaySafe(i.ref),
+      detail: [i.ref === last ? "last used" : "", i.recommended ? "recommended" : "", i.description ? displaySafe(i.description) : ""]
+        .filter(Boolean)
+        .join(" · ") || undefined,
+      ref: i.ref,
+    });
+    const lastItem = last && !sug.images.some((i) => i.ref === last) ? [{ label: displaySafe(last), description: "last used", ref: last }] : [];
+    items = [
+      { label: `Common images for ${provider}`, kind: vscode.QuickPickItemKind.Separator },
+      ...lastItem,
+      ...common.map(item),
+      ...(more.length > 0 ? [{ label: `Also in your ${provider}`, kind: vscode.QuickPickItemKind.Separator }, ...more.map(item)] : []),
+      { label: "", kind: vscode.QuickPickItemKind.Separator },
+    ];
+    if (sug.note) {
+      output.appendLine(`agentctl image suggest: ${sug.note}`);
+    }
+  } catch (e) {
+    output.appendLine(`agentctl image suggest: ${e instanceof Error ? e.message : String(e)}`);
   }
-  void vscode.window.showInformationMessage(
-    mode.value === "review"
-      ? `Sandbox ${name} is ready. Start a task from the Sandbox Changes view.`
-      : `Sandbox ${name} is ready. Open a shell from the Sandboxes view.`,
-  );
+  items.push({ label: "$(edit) Another image…", detail: "Any reference your backend takes", other: true });
+  const picked =
+    items.length === 1
+      ? items[0]
+      : await vscode.window.showQuickPick(items, {
+          title: provider ? `Image (${provider})` : "Image",
+          placeHolder: "What the sandbox runs. Set agentctl.defaultImage to skip this step.",
+          matchOnDescription: true,
+          matchOnDetail: true,
+        });
+  if (!picked) {
+    return undefined;
+  }
+  let ref = picked.ref;
+  if (picked.other) {
+    ref = (
+      await vscode.window.showInputBox({
+        title: provider ? `Image (${provider})` : "Image",
+        prompt:
+          provider === "lima"
+            ? "A Lima template (template://debian-12; `limactl create --list-templates` lists them), a URL, or a template file"
+            : provider === "incus"
+              ? "An Incus image, e.g. images:ubuntu/24.04 (`incus image list images:` lists them)"
+              : "e.g. images:ubuntu/24.04 (Incus) or template://ubuntu-lts (Lima)",
+      })
+    )?.trim();
+  }
+  if (!ref) {
+    return undefined;
+  }
+  if (provider) {
+    await global.update(`image:${provider}`, ref);
+  }
+  return ref;
+}
+
+/** The folders step's answer, remembered per project. */
+interface FolderChoice {
+  mounts: MountRequest[];
+  /** Profile folders that were left out, by host path. */
+  droppedProfile: string[];
+}
+
+type FolderItem = vscode.QuickPickItem & { mount?: MountRequest; fromProfile?: boolean; add?: "scratch" | "cases" };
+
+/**
+ * Host folders the sandbox may use besides the project: the profile's
+ * (shown as agentctl would resolve them) and ones you add, writable for
+ * scratch output or read-only for test cases. Each is mounted at the
+ * same path in the sandbox as on your machine, so a path the agent
+ * prints opens here as it is.
+ */
+async function pickFolders(
+  c: Agentctl,
+  base: { name: string; image: string; profile: string; project: string },
+  prev: FolderChoice | undefined,
+): Promise<FolderChoice | undefined> {
+  let profileMounts: PlanMount[] = [];
+  try {
+    // What the profile mounts by itself: a plan with its mounts kept.
+    const probe = await c.plan({
+      name: base.name,
+      image: base.image,
+      mode: "isolated",
+      profiles: base.profile ? [base.profile] : [],
+      mounts: "profile",
+    });
+    profileMounts = probe.mounts.filter((m) => !m.review);
+  } catch (e) {
+    output.appendLine(`agentctl: couldn't read the profile's folders: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const dropped = new Set(prev?.droppedProfile ?? []);
+  const own = (prev?.mounts ?? []).filter((m) => !profileMounts.some((p) => p.hostPath === m.host));
+  const describe = (m: MountRequest): string =>
+    `${m.guest && m.guest !== m.host ? `→ ${m.guest}` : "same path in the sandbox"} · ${m.writable ? "writable" : "read-only"}`;
+  for (;;) {
+    const items: FolderItem[] = [];
+    if (profileMounts.length > 0) {
+      items.push({ label: "From the profile", kind: vscode.QuickPickItemKind.Separator });
+      for (const m of profileMounts) {
+        const mount = { host: m.hostPath, guest: m.guestPath, writable: m.writable };
+        items.push({
+          label: `$(${m.writable ? "folder-opened" : "folder-library"}) ${displaySafe(m.hostPath)}`,
+          description: describe(mount),
+          detail: m.guestPath === "/workspace" ? "A workspace of the sandbox's own, for scratch files" : undefined,
+          picked: !dropped.has(m.hostPath),
+          mount,
+          fromProfile: true,
+        });
+      }
+    }
+    items.push({ label: "Your folders", kind: vscode.QuickPickItemKind.Separator });
+    for (const m of own) {
+      items.push({
+        label: `$(${m.writable ? "folder-opened" : "folder-library"}) ${displaySafe(m.host)}`,
+        description: describe(m),
+        picked: true,
+        mount: m,
+      });
+    }
+    items.push(
+      {
+        label: "$(new-folder) Add a scratch folder (writable)…",
+        detail: "For outputs you open here, e.g. post-processed results for ParaView. Pick one outside any git repository.",
+        add: "scratch",
+      },
+      {
+        label: "$(folder-library) Add a folder of test cases (read-only)…",
+        detail: "Large inputs the agent reads but can't change: meshes, reference cases.",
+        add: "cases",
+      },
+    );
+    const picked = await vscode.window.showQuickPick(items, {
+      canPickMany: true,
+      title: `Folders ${displaySafe(base.name)} can use besides the project`,
+      placeHolder: "Nothing else on your machine is visible to the sandbox. Uncheck a folder to leave it out.",
+      ignoreFocusOut: true,
+    });
+    if (!picked) {
+      return undefined;
+    }
+    const chosen = picked.filter((i) => i.mount).map((i) => i.mount!);
+    const addKinds = picked.filter((i) => i.add).map((i) => i.add!);
+    // Kept own folders stay; unchecked ones go.
+    own.splice(0, own.length, ...chosen.filter((m) => !profileMounts.some((p) => p.hostPath === m.host)));
+    dropped.clear();
+    for (const m of profileMounts) {
+      if (!chosen.some((x) => x.host === m.hostPath)) {
+        dropped.add(m.hostPath);
+      }
+    }
+    if (addKinds.length === 0) {
+      return { mounts: chosen, droppedProfile: [...dropped] };
+    }
+    for (const kind of addKinds) {
+      const writable = kind === "scratch";
+      const uris = await vscode.window.showOpenDialog({
+        canSelectFolders: true,
+        canSelectFiles: false,
+        canSelectMany: false,
+        openLabel: writable ? "Use as Scratch Folder" : "Use as Test Cases",
+        title: writable ? "Scratch folder (the sandbox can write here)" : "Test cases (read-only in the sandbox)",
+      });
+      const dir = uris?.[0]?.fsPath;
+      if (!dir) {
+        continue;
+      }
+      const problem = folderProblem(path.resolve(dir), base.project, writable);
+      if (problem) {
+        void vscode.window.showErrorMessage(displaySafe(problem, 600));
+        continue;
+      }
+      if (![...profileMounts.map((m) => m.hostPath), ...own.map((m) => m.host)].includes(dir)) {
+        own.push({ host: dir, writable });
+      }
+    }
+    // Back to the list, to show what was added.
+  }
 }
 
 type EditItem = vscode.QuickPickItem & {

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   SchemaError,
   parseChangesListing,
+  parseImageSuggestions,
   parseCreatePlan,
   parseInstance,
   parseInstances,
@@ -28,6 +29,7 @@ const parsers: Record<string, (v: unknown) => unknown> = {
   "plan-live.json": parseCreatePlan,
   "changes.json": parseChangesListing,
   "changes-empty.json": parseChangesListing,
+  "images.json": parseImageSuggestions,
   "presets.json": parsePresets,
   "profiles.json": parseProfileNames,
   "network.json": parseNetworkDoc,
@@ -110,4 +112,12 @@ test("network fixtures", () => {
   const change = parseNetworkDoc(load(FIXTURES, "network-change.json"));
   assert.deepEqual(change.removed, [{ domain: "pypi.org", ports: [443], lan: false }]);
   assert.equal(change.applied, true);
+});
+
+test("images fixture: Lima's spelling, checked against its templates", () => {
+  const im = parseImageSuggestions(load(FIXTURES, "images.json"));
+  assert.equal(im.provider, "lima");
+  assert.ok(im.images.every((i) => i.ref.startsWith("template://")));
+  assert.equal(im.images.filter((i) => i.recommended).length, 1);
+  assert.ok(im.images.some((i) => i.source === "lima"));
 });

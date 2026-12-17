@@ -52,6 +52,24 @@ export interface Task {
   /** Commits on the host's current branch that the task doesn't have.
    *  Above 0, merging can't fast-forward and needs a merge commit. */
   hostAhead?: number;
+  /** All of the task's commits are in the host's current branch. */
+  merged: boolean;
+}
+
+export interface SuggestedImage {
+  ref: string;
+  label: string;
+  description?: string;
+  recommended: boolean;
+  /** "agentctl" for a common image; the backend's name for one only it listed. */
+  source: string;
+}
+
+export interface ImageSuggestions {
+  schemaVersion: number;
+  provider: string;
+  images: SuggestedImage[];
+  note?: string;
 }
 
 export interface ChangesListing {
@@ -230,6 +248,30 @@ function parseTask(v: unknown, what: string): Task {
     hostRef: str(o, "hostRef", what),
     fetched: optStr(o, "fetched", what),
     hostAhead: optNum(o, "hostAhead", what),
+    merged: bool(o, "merged", what),
+  };
+}
+
+export function parseImageSuggestions(v: unknown): ImageSuggestions {
+  const o = obj(v, "images");
+  const schemaVersion = num(o, "schemaVersion", "images");
+  if (schemaVersion !== 1) {
+    throw new SchemaError(`image suggest schemaVersion ${schemaVersion}`);
+  }
+  return {
+    schemaVersion,
+    provider: str(o, "provider", "images"),
+    images: arr(o, "images", "images", (m, w) => {
+      const mo = obj(m, w);
+      return {
+        ref: str(mo, "ref", w),
+        label: str(mo, "label", w),
+        description: optStr(mo, "description", w),
+        recommended: bool(mo, "recommended", w),
+        source: str(mo, "source", w),
+      };
+    }),
+    note: optStr(o, "note", "images"),
   };
 }
 

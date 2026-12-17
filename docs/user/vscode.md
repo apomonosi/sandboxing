@@ -12,27 +12,80 @@ can't do either.
 - **Sandboxes view.** Every sandbox `agentctl list` shows, with its status,
   [mode](cli-reference.md#agentctl-list-alias-ls-agentctl-status-name)
   (`review`, `live`, `isolated`) and network confinement result. Start,
-  stop, delete, open a shell, change its network access.
+  stop, delete, open a shell, change its network access. Expand a sandbox
+  to see the folders on your machine it can use, each marked writable or
+  read-only, with *Reveal in File Manager* and *Open Folder in New Window*.
 - **Open This Folder in a Sandbox.** Asks for a name, a mode, an agent, an
-  image, a profile and network access, then shows what the sandbox will get (`create --plan`) before
-  creating it: every host it may reach, grouped by what added it (the
-  agent, a preset, the profile), whether the local network is blocked, and
-  which host directories it sees and whether it can write to them.
+  image, a profile, extra folders and network access, then shows what the
+  sandbox will get (`create --plan`) before creating it: every host it may
+  reach, grouped by what added it (the agent, a preset, the profile),
+  whether the local network is blocked, and which host directories it sees
+  and whether it can write to them. The image step lists common images in
+  your backend's spelling (`agentctl image suggest`): Lima templates such
+  as `template://ubuntu-lts`, or Incus images such as `images:ubuntu/24.04`.
+  For Lima, the list is checked against the templates your Lima has, and
+  your last choice comes first. *Another image…* takes any other reference.
 - **Agent terminals.** In a review sandbox, *New Task* creates the branch
   `agent/<task>` in the sandbox and opens the agent's own interface in an
   editor tab, running in that task's worktree. One terminal per task; open
   as many tasks as you like in one sandbox.
 - **Sandbox Changes view.** Each task's commits, its changed files
-  (protected paths first, marked), and the files it hasn't committed yet,
+  (protected paths first, marked with a shield; the others badged M, A, D
+  or U as in Source Control), and the files it hasn't committed yet,
   refreshed every 15 seconds while the view is open. Click a file for a
-  diff. *Fetch Branch* copies a task's commits into your repository
+  diff, or *Review All Changes* on a task for every file side by side.
+  Each task's icon shows how far it has got (no commits, to fetch, ready
+  to merge, your branch moved on, merged), and its first row, **Next:**,
+  does the next step. The status bar and a badge on the agentctl icon
+  count the tasks waiting to be fetched or merged. *Fetch Task Commits* copies a task's commits into your repository
   (as `refs/agentctl/<sandbox>/<task>`, without touching your files), and
-  *Merge into Current Branch* merges them into the branch checked out in
+  *Merge Task into Current Branch* merges them into the branch checked out in
   your workspace, on your machine. If you have committed on that branch
   since the task started, the task shows *your branch moved on* and the
   merge offers a merge commit; hover over a task for the whole path its
   commits take. See [How the branches fit together](review-mode.md#how-the-branches-fit-together).
-  Uncommitted files can be accepted one by one or discarded in the sandbox.
+  Uncommitted files can be accepted or discarded in the sandbox, one at a
+  time or several selected at once.
+- **The same actions everywhere.** As elsewhere in VS Code, every action
+  is on the item's right-click menu as well as its icons, and in the
+  Command Palette as `agentctl: …`, where it acts on what's selected in the
+  agentctl views or asks which sandbox, task or files.
+- **Get Started.** A walkthrough (Help → Welcome, or *Get Started* in the
+  views' menus) explains the steps, with the branch diagram.
+
+### Scratch and test-case folders
+
+Large test cases and their outputs (a CFD case and its post-processed
+results, say) usually live outside the repository. The wizard's *Folders*
+step gives the sandbox:
+
+- the **profile's folders**, checked: the default profile's own workspace
+  (`~/agentctl/workspaces/<name>` at `/workspace`, writable), or the
+  scratch and data folders an organisation's profile declares with
+  `mounts:` (see [Profiles](profiles-and-policies.md));
+- a **scratch folder** you pick, writable, for outputs you open on your
+  machine (ParaView, FieldView);
+- a **folder of test cases** you pick, read-only, which the agent reads
+  but can't change.
+
+A folder you pick is mounted at the same path in the sandbox as on your
+machine, so a path the agent prints opens here unchanged. agentctl checks
+every folder against the profile's mount policy (an organisation can
+confine folders to `allowedRoots`, or forbid writable ones with
+`allowWritable: false`). The extension also refuses:
+
+- a folder that overlaps the project, which would undo review mode's
+  read-only mount;
+- a writable folder inside a git repository, where the sandbox could
+  write hooks or configuration your git would run.
+
+Files in a writable folder were written by the agent. Data files (VTK,
+EnSight, CGNS, HDF5, CSV) are fine to open. Files that run code when
+opened, such as ParaView state (`.pvsm`) and Python or shell scripts,
+are worth reading first. On macOS, Lima's shared folders are slower than
+the VM's own disk: for a large run, have the agent run it on the VM's disk
+(`/home/<you>.linux` or `/tmp`) and copy the results into the scratch
+folder.
 
 ### Network access
 
@@ -106,7 +159,7 @@ Set `agentctl.path` in your **user** settings if `agentctl` isn't on `PATH`.
 |---|---|---|
 | `agentctl.path` | `agentctl` | The binary: a name on `PATH` or an absolute path |
 | `agentctl.provider` | (agentctl's own config) | Passed as `--provider` |
-| `agentctl.defaultImage` | (asked) | Image for new sandboxes |
+| `agentctl.defaultImage` | (asked, from a list) | Image for new sandboxes; set it to skip the image step |
 | `agentctl.allow` | none | Allow entries offered for every new sandbox, e.g. `["10.1.2.3:8000", "inference.corp.example.com:443"]` |
 | `agentctl.allowPresets` | none | Presets offered for every new sandbox, e.g. `["apt", "pypi"]` |
 | `agentctl.agentCommands` | `claude`, `codex`, … | The command an agent terminal runs, per agent, as an argument list |
@@ -153,5 +206,6 @@ sandbox can do.
 - Windows: agentctl's Hyper-V backend isn't implemented, and without a pty
   to filter through, agent terminals there get no terminal of their own.
 - The extension's tests cover its agentctl client, its parsing of every
-  JSON document against what the CLI really prints, and its display logic.
+  JSON document against what the CLI really prints, its display logic, and
+  that every command is declared, registered and on a right-click menu.
   Tests that drive it inside a running VS Code don't exist yet.

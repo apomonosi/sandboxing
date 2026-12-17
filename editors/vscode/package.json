@@ -2,7 +2,7 @@
   "name": "agentctl",
   "displayName": "agentctl: sandboxed coding agents",
   "description": "Run coding agents in agentctl VM sandboxes and review what they commit, from VS Code.",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "publisher": "apomonosi",
   "license": "MIT",
   "repository": {
@@ -135,17 +135,17 @@
     "viewsWelcome": [
       {
         "view": "agentctl.sandboxes",
-        "contents": "No sandboxes yet.\n[Open This Folder in a Sandbox](command:agentctl.create)\n[Set Up agentctl](command:agentctl.setup)",
+        "contents": "No sandboxes yet. A sandbox is a VM where a coding agent works with only the files and network access you give it.\n[Open This Folder in a Sandbox](command:agentctl.create)\n[Get Started](command:agentctl.walkthrough)\n[Set Up agentctl](command:agentctl.setup)",
         "when": "workspaceFolderCount > 0 && isWorkspaceTrusted"
       },
       {
         "view": "agentctl.sandboxes",
-        "contents": "No sandboxes yet. Open a folder (and trust it) to create one for it.\n[Set Up agentctl](command:agentctl.setup)",
+        "contents": "No sandboxes yet. Open a folder (and trust it) to create one for it.\n[Get Started](command:agentctl.walkthrough)\n[Set Up agentctl](command:agentctl.setup)",
         "when": "workspaceFolderCount == 0 || !isWorkspaceTrusted"
       },
       {
         "view": "agentctl.changes",
-        "contents": "No review sandboxes running. A sandbox created in review mode lists its tasks and their commits here."
+        "contents": "No review sandboxes running. In review mode the agent commits to its own clone of your project; its tasks, commits and changed files show up here, ready to fetch and merge.\n[How Review Mode Works](command:agentctl.walkthrough)"
       }
     ],
     "commands": [
@@ -168,33 +168,40 @@
         "category": "agentctl"
       },
       {
+        "command": "agentctl.walkthrough",
+        "title": "Get Started",
+        "category": "agentctl",
+        "icon": "$(book)"
+      },
+      {
         "command": "agentctl.start",
-        "title": "Start",
+        "title": "Start Sandbox",
         "category": "agentctl",
         "icon": "$(play)"
       },
       {
         "command": "agentctl.stop",
-        "title": "Stop",
+        "title": "Stop Sandbox",
         "category": "agentctl",
         "icon": "$(debug-stop)"
       },
       {
         "command": "agentctl.delete",
-        "title": "Delete…",
+        "title": "Delete Sandbox…",
         "category": "agentctl",
         "icon": "$(trash)"
       },
       {
         "command": "agentctl.shell",
-        "title": "Open Shell",
+        "title": "Open Shell in Sandbox",
         "category": "agentctl",
         "icon": "$(terminal)"
       },
       {
         "command": "agentctl.status",
-        "title": "Show Status",
-        "category": "agentctl"
+        "title": "Show Sandbox Status",
+        "category": "agentctl",
+        "icon": "$(info)"
       },
       {
         "command": "agentctl.editNetwork",
@@ -222,14 +229,20 @@
       },
       {
         "command": "agentctl.fetch",
-        "title": "Fetch Branch",
+        "title": "Fetch Task Commits",
         "category": "agentctl",
         "icon": "$(cloud-download)",
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "agentctl.review",
+        "title": "Review All Changes",
+        "category": "agentctl",
+        "icon": "$(diff-multiple)"
+      },
+      {
         "command": "agentctl.merge",
-        "title": "Merge into Current Branch…",
+        "title": "Merge Task into Current Branch…",
         "category": "agentctl",
         "icon": "$(git-merge)",
         "enablement": "isWorkspaceTrusted"
@@ -242,7 +255,7 @@
       },
       {
         "command": "agentctl.apply",
-        "title": "Accept File into Workspace",
+        "title": "Accept into Workspace",
         "category": "agentctl",
         "icon": "$(check)",
         "enablement": "isWorkspaceTrusted"
@@ -252,6 +265,23 @@
         "title": "Discard in Sandbox…",
         "category": "agentctl",
         "icon": "$(discard)"
+      },
+      {
+        "command": "agentctl.revealFolder",
+        "title": "Reveal in File Manager",
+        "category": "agentctl",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "agentctl.copyFolderPath",
+        "title": "Copy Path",
+        "category": "agentctl"
+      },
+      {
+        "command": "agentctl.openFolderInNewWindow",
+        "title": "Open Folder in New Window",
+        "category": "agentctl",
+        "icon": "$(empty-window)"
       }
     ],
     "menus": {
@@ -262,9 +292,19 @@
           "group": "navigation@1"
         },
         {
+          "command": "agentctl.newTask",
+          "when": "view == agentctl.changes",
+          "group": "navigation@1"
+        },
+        {
           "command": "agentctl.refresh",
           "when": "view == agentctl.sandboxes || view == agentctl.changes",
           "group": "navigation@9"
+        },
+        {
+          "command": "agentctl.walkthrough",
+          "when": "view == agentctl.sandboxes || view == agentctl.changes",
+          "group": "9_help@1"
         }
       ],
       "view/item/context": [
@@ -284,24 +324,59 @@
           "group": "inline@2"
         },
         {
-          "command": "agentctl.status",
-          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox/",
-          "group": "1_info"
+          "command": "agentctl.start",
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.stopped/",
+          "group": "1_run@1"
         },
         {
-          "command": "agentctl.editNetwork",
-          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox/",
-          "group": "1_info"
+          "command": "agentctl.stop",
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running/",
+          "group": "1_run@2"
+        },
+        {
+          "command": "agentctl.shell",
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running/",
+          "group": "1_run@3"
         },
         {
           "command": "agentctl.newTask",
-          "when": "viewItem =~ /^sandbox\\.running\\.review/",
-          "group": "2_task"
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.running\\.review/",
+          "group": "2_task@1"
+        },
+        {
+          "command": "agentctl.status",
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.(running|stopped)/",
+          "group": "3_info@1"
+        },
+        {
+          "command": "agentctl.editNetwork",
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.(running|stopped)/",
+          "group": "3_info@2"
         },
         {
           "command": "agentctl.delete",
-          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox/",
-          "group": "9_danger"
+          "when": "view == agentctl.sandboxes && viewItem =~ /^sandbox\\.(running|stopped)/",
+          "group": "9_danger@1"
+        },
+        {
+          "command": "agentctl.revealFolder",
+          "when": "viewItem =~ /^sandbox\\.mount\\./",
+          "group": "inline@1"
+        },
+        {
+          "command": "agentctl.revealFolder",
+          "when": "viewItem =~ /^sandbox\\.mount\\./",
+          "group": "1_open@1"
+        },
+        {
+          "command": "agentctl.openFolderInNewWindow",
+          "when": "viewItem =~ /^sandbox\\.mount\\./",
+          "group": "1_open@2"
+        },
+        {
+          "command": "agentctl.copyFolderPath",
+          "when": "viewItem =~ /^sandbox\\.mount\\./",
+          "group": "2_copy@1"
         },
         {
           "command": "agentctl.newTask",
@@ -309,100 +384,193 @@
           "group": "inline@1"
         },
         {
+          "command": "agentctl.newTask",
+          "when": "view == agentctl.changes && viewItem == review.sandbox",
+          "group": "2_task@1"
+        },
+        {
+          "command": "agentctl.shell",
+          "when": "view == agentctl.changes && viewItem == review.sandbox",
+          "group": "3_info@1"
+        },
+        {
+          "command": "agentctl.editNetwork",
+          "when": "view == agentctl.changes && viewItem == review.sandbox",
+          "group": "3_info@2"
+        },
+        {
+          "command": "agentctl.status",
+          "when": "view == agentctl.changes && viewItem == review.sandbox",
+          "group": "3_info@3"
+        },
+        {
           "command": "agentctl.openAgent",
-          "when": "viewItem == review.task",
+          "when": "viewItem =~ /^review\\.task\\./",
           "group": "inline@1"
         },
         {
           "command": "agentctl.fetch",
-          "when": "viewItem == review.task",
+          "when": "viewItem == review.task.toFetch",
           "group": "inline@2"
         },
         {
-          "command": "agentctl.merge",
-          "when": "viewItem == review.task",
+          "command": "agentctl.review",
+          "when": "viewItem =~ /^review\\.task\\.(toFetch|toMerge|movedOn|merged)$/",
           "group": "inline@3"
         },
         {
+          "command": "agentctl.merge",
+          "when": "viewItem =~ /^review\\.task\\.(toMerge|movedOn)$/",
+          "group": "inline@4"
+        },
+        {
+          "command": "agentctl.openAgent",
+          "when": "viewItem =~ /^review\\.task\\./",
+          "group": "1_open@1"
+        },
+        {
+          "command": "agentctl.review",
+          "when": "viewItem =~ /^review\\.task\\.(toFetch|toMerge|movedOn|merged)$/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "agentctl.fetch",
+          "when": "viewItem =~ /^review\\.task\\.(toFetch|toMerge|movedOn|merged)$/",
+          "group": "2_bring@1"
+        },
+        {
+          "command": "agentctl.merge",
+          "when": "viewItem =~ /^review\\.task\\.(toFetch|toMerge|movedOn|merged)$/",
+          "group": "2_bring@2"
+        },
+        {
           "command": "agentctl.deleteTask",
-          "when": "viewItem == review.task",
-          "group": "9_danger"
+          "when": "viewItem =~ /^review\\.task\\./",
+          "group": "9_danger@1"
         },
         {
           "command": "agentctl.openDiff",
-          "when": "viewItem =~ /^review\\.file/",
+          "when": "viewItem =~ /^review\\.file\\./",
           "group": "inline@1"
         },
         {
           "command": "agentctl.apply",
-          "when": "viewItem =~ /^review\\.file\\.uncommitted/",
+          "when": "viewItem == review.file.uncommitted",
           "group": "inline@2"
         },
         {
           "command": "agentctl.discard",
-          "when": "viewItem =~ /^review\\.file\\.uncommitted/",
+          "when": "viewItem == review.file.uncommitted",
           "group": "inline@3"
+        },
+        {
+          "command": "agentctl.openDiff",
+          "when": "viewItem =~ /^review\\.file\\./",
+          "group": "1_open@1"
+        },
+        {
+          "command": "agentctl.apply",
+          "when": "viewItem == review.file.uncommitted",
+          "group": "2_bring@1"
+        },
+        {
+          "command": "agentctl.discard",
+          "when": "viewItem == review.file.uncommitted",
+          "group": "9_danger@1"
         }
       ],
       "commandPalette": [
         {
-          "command": "agentctl.start",
+          "command": "agentctl.revealFolder",
           "when": "false"
         },
         {
-          "command": "agentctl.stop",
+          "command": "agentctl.copyFolderPath",
           "when": "false"
         },
         {
-          "command": "agentctl.delete",
+          "command": "agentctl.openFolderInNewWindow",
           "when": "false"
         },
         {
-          "command": "agentctl.shell",
-          "when": "false"
-        },
-        {
-          "command": "agentctl.status",
-          "when": "false"
-        },
-        {
-          "command": "agentctl.newTask",
-          "when": "false"
-        },
-        {
-          "command": "agentctl.openAgent",
-          "when": "false"
-        },
-        {
-          "command": "agentctl.deleteTask",
-          "when": "false"
-        },
-        {
-          "command": "agentctl.fetch",
-          "when": "false"
-        },
-        {
-          "command": "agentctl.merge",
-          "when": "false"
-        },
-        {
-          "command": "agentctl.openDiff",
-          "when": "false"
-        },
-        {
-          "command": "agentctl.apply",
-          "when": "false"
-        },
-        {
-          "command": "agentctl.discard",
-          "when": "false"
-        },
-        {
-          "command": "agentctl.editNetwork",
-          "when": "false"
+          "command": "agentctl.create",
+          "when": "isWorkspaceTrusted && workspaceFolderCount > 0"
         }
       ]
-    }
+    },
+    "walkthroughs": [
+      {
+        "id": "gettingStarted",
+        "title": "Get started with agentctl",
+        "description": "Run a coding agent in a sandbox VM and bring its work into your project after reviewing it.",
+        "steps": [
+          {
+            "id": "install",
+            "title": "Install agentctl",
+            "description": "The extension drives the `agentctl` command. Install it and pick a backend (Lima on macOS, Incus on Linux).\n[Installation Guide](command:agentctl.setup)",
+            "media": {
+              "markdown": "media/walkthrough/install.md"
+            },
+            "completionEvents": [
+              "onCommand:agentctl.setup"
+            ]
+          },
+          {
+            "id": "create",
+            "title": "Open your folder in a sandbox",
+            "description": "Pick an image, an agent, the folders the sandbox may use and the hosts it may reach. Review mode keeps your folder read-only.\n[Open This Folder in a Sandbox](command:agentctl.create)",
+            "media": {
+              "markdown": "media/walkthrough/create.md"
+            },
+            "completionEvents": [
+              "onCommand:agentctl.create"
+            ]
+          },
+          {
+            "id": "task",
+            "title": "Give the agent a task",
+            "description": "Each task is a branch `agent/<task>` in the sandbox, with its own agent terminal. Run several side by side.\n[New Task](command:agentctl.newTask)",
+            "media": {
+              "markdown": "media/walkthrough/task.md"
+            },
+            "completionEvents": [
+              "onCommand:agentctl.newTask",
+              "onCommand:agentctl.openAgent"
+            ]
+          },
+          {
+            "id": "review",
+            "title": "Review, fetch and merge",
+            "description": "Follow each task's **Next:** row: review its changes, fetch its commits, then merge them into your branch.\n[Open Sandbox Changes](command:agentctl.changes.focus)",
+            "media": {
+              "markdown": "media/walkthrough/flow.md"
+            },
+            "completionEvents": [
+              "onCommand:agentctl.merge"
+            ]
+          },
+          {
+            "id": "data",
+            "title": "Scratch and test-case folders",
+            "description": "Give a sandbox a writable scratch folder for outputs (e.g. for ParaView) and read-only test cases, without exposing anything else.",
+            "media": {
+              "markdown": "media/walkthrough/data.md"
+            }
+          },
+          {
+            "id": "network",
+            "title": "Network access",
+            "description": "Everything not allowed is blocked, including your local network. Add hosts, presets (apt, pypi) or a LAN server by name.\n[Edit Network Access](command:agentctl.editNetwork)",
+            "media": {
+              "markdown": "media/walkthrough/network.md"
+            },
+            "completionEvents": [
+              "onCommand:agentctl.editNetwork"
+            ]
+          }
+        ]
+      }
+    ]
   },
   "scripts": {
     "compile": "tsc -p .",

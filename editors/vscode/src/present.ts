@@ -29,6 +29,40 @@ export function protectedFiles(task: Task): FileChange[] {
   return task.files.filter((f) => f.protected);
 }
 
+/**
+ * Where a task is on its way to your branch:
+ * empty (no commits yet) → toFetch (commits in the sandbox only) →
+ * toMerge (fetched; merging can fast-forward) or movedOn (fetched; your
+ * branch has commits the task lacks, so a merge commit) → merged.
+ */
+export type TaskStage = "empty" | "toFetch" | "toMerge" | "movedOn" | "merged";
+
+export function taskStage(task: Task): TaskStage {
+  if (task.commits.length === 0) {
+    return "empty";
+  }
+  if (task.merged) {
+    return "merged";
+  }
+  if (!task.fetched || task.fetched !== task.tip) {
+    return "toFetch";
+  }
+  return (task.hostAhead ?? 0) > 0 ? "movedOn" : "toMerge";
+}
+
+/** How many commits the sandbox has that weren't fetched: all of them, when unsure. */
+function unfetchedCount(task: Task): number {
+  if (!task.fetched) {
+    return task.commits.length;
+  }
+  const i = task.commits.findIndex((c) => c.sha === task.fetched);
+  return i < 0 ? task.commits.length : i;
+}
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 export function taskSummary(task: Task): string {
   const parts: string[] = [];
   const n = task.commits.length;
@@ -40,19 +74,143 @@ export function taskSummary(task: Task): string {
   if (prot > 0) {
     parts.push(`${prot} protected`);
   }
-  if (n > 0) {
-    if (!task.fetched) {
-      parts.push("not fetched");
-    } else if (task.fetched !== task.tip) {
-      parts.push("fetched, newer commits");
-    } else {
-      parts.push("fetched");
-    }
-    if ((task.hostAhead ?? 0) > 0) {
-      parts.push("your branch moved on");
-    }
+  switch (taskStage(task)) {
+    case "toFetch":
+      parts.push(task.fetched ? `${unfetchedCount(task)} new to fetch` : "to fetch");
+      if ((task.hostAhead ?? 0) > 0) {
+        parts.push("your branch moved on");
+      }
+      break;
+    case "toMerge":
+      parts.push("ready to merge");
+      break;
+    case "movedOn":
+      parts.push("ready to merge · your branch moved on");
+      break;
+    case "merged":
+      parts.push("merged");
+      break;
   }
   return parts.join(" · ");
+}
+
+/** The one thing to do next with a task, for its "Next:" row. */
+export interface NextStep {
+  label: string;
+  /** The command it runs, taking the task node; none when nothing is pending. */
+  command?: "agentctl.openAgent" | "agentctl.fetch" | "agentctl.merge" | "agentctl.newTask";
+  tooltip: string;
+}
+
+export function nextStep(listing: { hostBranch?: string }, task: Task): NextStep {
+  const into = branchName(listing);
+  switch (taskStage(task)) {
+    case "empty":
+      return {
+        label: "Next: give the agent work",
+        command: "agentctl.openAgent",
+        tooltip: "Open the agent's terminal in this task's worktree. Its commits appear here as it makes them.",
+      };
+    case "toFetch":
+      return {
+        label: `Next: fetch ${plural(unfetchedCount(task), "commit")}`,
+        command: "agentctl.fetch",
+        tooltip: `Copy the task's commits into your repository as ${task.hostRef}. Your branch and files don't change.`,
+      };
+    case "toMerge":
+      return {
+        label: `Next: merge into ${into.replace(/^your /, "")}`,
+        command: "agentctl.merge",
+        tooltip: `Fast-forward ${into} to the task's last commit. Runs in your repository, not in the sandbox.`,
+      };
+    case "movedOn":
+      return {
+        label: `Next: merge into ${into.replace(/^your /, "")} with a merge commit`,
+        command: "agentctl.merge",
+        tooltip: `${into} has ${plural(task.hostAhead ?? 0, "commit")} the task doesn't have, so a fast-forward can't work; a merge commit keeps both.`,
+      };
+    case "merged":
+      return task.uncommitted.length > 0
+        ? {
+            label: `Merged · ${task.uncommitted.length} uncommitted file(s) left`,
+            tooltip: "Every commit is in your branch. The agent still has uncommitted changes: accept them file by file, or let it commit them.",
+          }
+        : {
+            label: "Done: everything is merged",
+            command: "agentctl.newTask",
+            tooltip: `Every commit is in ${into}. Keep working in this task, or start a new one from where your branch is now.`,
+          };
+  }
+}
+
+/** Totals over every running review sandbox, for the status bar and badge. */
+export interface ReviewTotals {
+  sandboxes: number;
+  tasks: number;
+  toFetch: number;
+  toMerge: number;
+  movedOn: number;
+}
+
+export function reviewTotals(listings: readonly { tasks: Task[] }[]): ReviewTotals {
+  const t: ReviewTotals = { sandboxes: listings.length, tasks: 0, toFetch: 0, toMerge: 0, movedOn: 0 };
+  for (const l of listings) {
+    for (const task of l.tasks) {
+      t.tasks++;
+      const st = taskStage(task);
+      if (st === "toFetch") {
+        t.toFetch++;
+      } else if (st === "toMerge") {
+        t.toMerge++;
+      } else if (st === "movedOn") {
+        t.toMerge++;
+        t.movedOn++;
+      }
+    }
+  }
+  return t;
+}
+
+/** The status bar text: what's waiting for you, or that nothing is. */
+export function statusText(t: ReviewTotals): string {
+  if (t.sandboxes === 0) {
+    return "$(vm) agentctl";
+  }
+  const parts: string[] = [];
+  if (t.toFetch > 0) {
+    parts.push(`$(cloud-download) ${t.toFetch} to fetch`);
+  }
+  if (t.toMerge > 0) {
+    parts.push(`$(git-merge) ${t.toMerge} to merge`);
+  }
+  if (parts.length === 0) {
+    parts.push(t.tasks === 0 ? "no tasks" : "up to date");
+  }
+  return `$(vm-running) agentctl: ${parts.join("  ")}`;
+}
+
+/** How a changed file is badged, like Source Control does. */
+export interface FileBadge {
+  badge: string;
+  color: string;
+  label: string;
+}
+
+export function fileBadge(status: string): FileBadge {
+  const s = status.trim();
+  if (s === "??") {
+    return { badge: "U", color: "gitDecoration.untrackedResourceForeground", label: "untracked" };
+  }
+  switch (s[0]) {
+    case "A":
+      return { badge: "A", color: "gitDecoration.addedResourceForeground", label: "added" };
+    case "D":
+      return { badge: "D", color: "gitDecoration.deletedResourceForeground", label: "deleted" };
+    case "R":
+      return { badge: "R", color: "gitDecoration.renamedResourceForeground", label: "renamed" };
+    default:
+      return { badge: "M", color: "gitDecoration.modifiedResourceForeground", label: "modified" };
+  }
 }
 
 /** branchName names the host's current branch for a message. */
@@ -62,8 +220,19 @@ export function branchName(listing: { hostBranch?: string }): string {
 
 /** taskFlow explains where a task's work lives and how it reaches the
  *  host's branch. */
+/** The task's progress as one line: committed → fetched → merged. */
+export function progressLine(task: Task): string {
+  const st = taskStage(task);
+  const done = (b: boolean): string => (b ? "✓" : "○");
+  const committed = st !== "empty";
+  const fetched = st === "toMerge" || st === "movedOn" || st === "merged";
+  return `${done(committed)} committed (${task.commits.length})  →  ${done(fetched)} fetched  →  ${done(st === "merged")} merged`;
+}
+
 export function taskFlow(listing: { sandbox: string; hostBranch?: string }, task: Task): string {
   const lines = [
+    progressLine(task),
+    "",
     `The agent commits on branch agent/${displaySafe(task.name)} in the sandbox's own clone (${displaySafe(task.worktree)}). Your files are untouched until you merge.`,
     `Fetch copies those commits into your repository as ${task.hostRef}.`,
     `Merge then brings them into ${branchName(listing)}: a fast-forward if your branch hasn't moved since the task started, else a merge commit.`,
