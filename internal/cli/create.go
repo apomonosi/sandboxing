@@ -306,6 +306,7 @@ func newCreateCmd() *cobra.Command {
 				if err := ensureReview(cmd.Context(), reviewOut(cmd), p, name, instSpec.Mounts); err != nil {
 					return err
 				}
+				ensureGuide(cmd.Context(), cmd.ErrOrStderr(), p, name, instSpec.Mounts)
 			} else if _, ok := reviewMount(instSpec.Mounts); ok && !jsonOutput(cmd) {
 				fmt.Fprintln(w, "agentctl: review: the project is cloned into the sandbox when it first starts.")
 			}

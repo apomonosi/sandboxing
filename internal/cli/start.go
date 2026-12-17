@@ -90,7 +90,10 @@ on every start.`,
 				fmt.Fprintf(cmd.ErrOrStderr(), "agentctl: warning: %v\n", err)
 			}
 			if statusErr == nil {
-				return ensureReview(cmd.Context(), reviewOut(cmd), p, name, inst.Mounts)
+				if err := ensureReview(cmd.Context(), reviewOut(cmd), p, name, inst.Mounts); err != nil {
+					return err
+				}
+				ensureGuide(cmd.Context(), cmd.ErrOrStderr(), p, name, inst.Mounts)
 			}
 			return nil
 		},

@@ -178,6 +178,35 @@ the hosts — `agentctl create demo --agent=cursor --allow=api3.cursor.sh:443`.
 (A wildcard such as `--allow='*.cursor.sh:443'` covers them all on Lima,
 but on Incus it only allows `cursor.sh` itself.)
 
+## What the agent is told about the sandbox
+
+At every start agentctl writes a short guide for the agent into the
+sandbox, so it knows where it is without you explaining it each session:
+
+- how its work gets out: in [review mode](review-mode.md), that each task
+  is a worktree on branch `agent/<task>`, that it should commit there, and
+  that you fetch, review and merge on the host; in live mode, that it is
+  editing your files directly;
+- which host folders it has, read-only or writable;
+- that the network is limited, and that it should ask you for a host
+  (naming the `agentctl network allow` command) rather than work around a
+  block; for an [on-premise sandbox](on-premise-models.md), that its code
+  must not go to cloud AI services;
+- the names of the profile's secrets (never their values), that it must
+  not print or commit them, and the configured model endpoints.
+
+The guide is `~/.agentctl/SANDBOX.md`. agentctl also puts it at the top of
+the global instructions file of each agent the profile allows, between
+two marker lines: `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
+`~/.gemini/GEMINI.md`, `~/.config/opencode/AGENTS.md` and
+`~/.pi/agent/AGENTS.md`. Everything outside the markers is yours and is
+kept; the block itself is rewritten at every start, so edit your own text,
+not the block. A file that is a link is left alone. Nothing is written
+into the project: the guide never shows up in a commit.
+
+The guide only explains: the limits are enforced whatever the agent makes
+of it.
+
 ## What it doesn't do (yet)
 
 Forwarding a host API key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) into

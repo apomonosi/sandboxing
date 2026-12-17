@@ -48,6 +48,9 @@ In review mode the project is mounted **read-only**, and your repository's
   several agents can work in one sandbox without sharing files.
 - The agent never needs git credentials: nothing is pushed from the
   sandbox.
+- The agent is told all this: agentctl writes a short guide into the
+  sandbox's agent instructions at every start (see
+  [what the agent is told](agent-provisioning.md#what-the-agent-is-told-about-the-sandbox)).
 
 ## How the branches fit together
 
