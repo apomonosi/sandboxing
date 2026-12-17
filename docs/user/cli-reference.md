@@ -87,8 +87,9 @@ Show instances. `status` shows one instance's detail (IPs, image, profiles,
 created time, and — on Lima under macOS, for a running instance agentctl
 started confined — the result of the start-time network confinement check:
 `verified` or `unverified`; also `confinement` under `--output json`).
-Both also show the sandbox's **mode**: `review` (a project mounted for
-review, nothing writable), `live` (at least one writable mount) or
+Both also show the sandbox's **mode**: `review` (a project mounted read-only for
+review; other folders, such as a writable scratch folder, may sit beside
+it), `live` (no project under review, at least one writable mount) or
 `isolated`; under `--output json`, `mode` and, for a review sandbox,
 `reviewProject`.
 

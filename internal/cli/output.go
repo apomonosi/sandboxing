@@ -85,25 +85,31 @@ func RenderCapabilityJSON(w io.Writer, providerName string, cap provider.Capabil
 
 // Sandbox modes, as list, status and create --plan report them.
 const (
-	// ModeLive: at least one host directory is writable from the guest.
-	ModeLive = "live"
 	// ModeReview: a project is mounted read-only for review (see
-	// --mount-review), and nothing is writable.
+	// --mount-review). Other folders may be mounted beside it, writable
+	// ones included (scratch space); the mounts list says which.
 	ModeReview = "review"
+	// ModeLive: no review mount, and at least one host directory is
+	// writable from the guest.
+	ModeLive = "live"
 	// ModeIsolated: no review mount and nothing writable.
 	ModeIsolated = "isolated"
 )
 
-// sandboxMode says how a mount set exposes the host. Live wins over
-// review: a writable mount is what matters for the host's safety.
+// sandboxMode says how a sandbox works with the host, which is what
+// decides how its work comes out: through review (commits fetched and
+// merged) whenever a project is under review, else by writing in place.
+// A writable scratch folder beside a review mount doesn't make the
+// project live: the project stays read-only, and the folder is listed
+// with its access wherever mounts are shown.
 func sandboxMode(mounts []provider.Mount) string {
+	if _, ok := reviewMount(mounts); ok {
+		return ModeReview
+	}
 	for _, m := range mounts {
 		if m.Writable {
 			return ModeLive
 		}
-	}
-	if _, ok := reviewMount(mounts); ok {
-		return ModeReview
 	}
 	return ModeIsolated
 }

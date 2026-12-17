@@ -168,6 +168,9 @@ func TestExtensionArgvShapes(t *testing.T) {
 	for _, m := range pl.Mounts {
 		mounts[m.GuestPath] = fmt.Sprintf("%s w=%v review=%v", m.HostPath, m.Writable, m.Review)
 	}
+	if pl.Mode != ModeReview {
+		t.Errorf("review sandbox with a scratch folder: plan mode = %s, want review", pl.Mode)
+	}
 	if len(mounts) != 3 || mounts[scratch] != scratch+" w=true review=false" || mounts["/cases"] != cases+" w=false review=false" ||
 		!strings.HasSuffix(mounts[review.MountPoint], "review=true") {
 		t.Errorf("data folders plan mounts = %v", mounts)
