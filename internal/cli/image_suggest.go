@@ -45,7 +45,8 @@ type imageSuggestions struct {
 // tools work with apt, dnf and apk only.
 var commonImages = map[string][]suggestedImage{
 	"incus": {
-		{Ref: "images:ubuntu/24.04", Label: "Ubuntu 24.04 LTS", Description: "apt", Recommended: true},
+		{Ref: "images:ubuntu/26.04", Label: "Ubuntu 26.04 LTS", Description: "apt", Recommended: true},
+		{Ref: "images:ubuntu/24.04", Label: "Ubuntu 24.04 LTS", Description: "apt"},
 		{Ref: "images:debian/12", Label: "Debian 12", Description: "apt"},
 		{Ref: "images:fedora/44", Label: "Fedora 44", Description: "dnf"},
 		{Ref: "images:alpine/edge", Label: "Alpine (edge)", Description: "apk; small, musl libc"},

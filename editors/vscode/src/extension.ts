@@ -1175,6 +1175,38 @@ async function createWizard(
 }
 
 /**
+ * A quick pick of images where typing a reference that isn't listed offers
+ * it as the first choice, rather than "No matching results".
+ */
+function pickOrType<T extends vscode.QuickPickItem & { ref?: string }>(items: T[], provider: string): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    const qp = vscode.window.createQuickPick<T>();
+    qp.title = provider ? `Image (${provider})` : "Image";
+    qp.placeholder = "Pick one, or type an image reference. Set agentctl.defaultImage to skip this step.";
+    qp.matchOnDescription = true;
+    qp.matchOnDetail = true;
+    qp.items = items;
+    let done = false;
+    const finish = (v: T | undefined): void => {
+      if (!done) {
+        done = true;
+        resolve(v);
+        qp.dispose();
+      }
+    };
+    qp.onDidChangeValue((value) => {
+      const typed = value.trim();
+      const listed = items.some((i) => i.ref === typed);
+      const typedItem = { label: `$(arrow-right) Use ${displaySafe(typed, 120)}`, detail: "The image reference you typed", ref: typed, alwaysShow: true } as T;
+      qp.items = typed && !listed && !/\s/.test(typed) ? [typedItem, ...items] : items;
+    });
+    qp.onDidAccept(() => finish(qp.selectedItems[0]));
+    qp.onDidHide(() => finish(undefined));
+    qp.show();
+  });
+}
+
+/**
  * The image to create from, in the backend's own spelling: agentctl lists
  * the common ones for the backend in use (and, for Lima, the templates
  * the installed Lima has). Another reference can still be typed.
@@ -1211,16 +1243,8 @@ async function pickImage(c: Agentctl, global: vscode.Memento): Promise<string | 
   } catch (e) {
     output.appendLine(`agentctl image suggest: ${e instanceof Error ? e.message : String(e)}`);
   }
-  items.push({ label: "$(edit) Another image…", detail: "Any reference your backend takes", other: true });
-  const picked =
-    items.length === 1
-      ? items[0]
-      : await vscode.window.showQuickPick(items, {
-          title: provider ? `Image (${provider})` : "Image",
-          placeHolder: "What the sandbox runs. Set agentctl.defaultImage to skip this step.",
-          matchOnDescription: true,
-          matchOnDetail: true,
-        });
+  items.push({ label: "$(edit) Another image…", detail: "Any reference your backend takes", other: true, alwaysShow: true });
+  const picked = items.length === 1 ? items[0] : await pickOrType(items, provider);
   if (!picked) {
     return undefined;
   }
