@@ -14,6 +14,13 @@ import (
 // ARGS...`, so every value reaches them as a positional parameter and is
 // never spliced into shell source. They run as the sandbox's default
 // user unless marked otherwise.
+//
+// The project mount is often owned by a user the guest doesn't know
+// (Incus shows an unmapped host user as nobody), and git refuses to read
+// such a repository. -c safe.directory covers the command it's given to
+// but not the upload-pack git starts to read a local repository, which
+// gets a cleaned environment: --upload-pack passes it there too. It is
+// scoped to these commands; nothing is written to the guest's git config.
 
 const checkScript = `
 mount=$1 repo=$2
@@ -39,7 +46,7 @@ mkdir -p -- "$repo" "$tasks" && chown -- "$owner" "$repo" "$tasks"
 const cloneScript = `
 set -e
 mount=$1 repo=$2 tasks=$3 task=$4
-git -c safe.directory='*' clone -q --no-hardlinks -- "$mount" "$repo"
+git -c safe.directory='*' clone -q --no-hardlinks --upload-pack="git -c safe.directory='*' upload-pack" -- "$mount" "$repo"
 cd "$repo"
 git update-ref "refs/agentctl/bases/$task" HEAD
 git checkout -q --detach
@@ -54,7 +61,7 @@ cd "$repo"
 if git rev-parse -q --verify "refs/heads/agent/$task" >/dev/null; then
 	echo "task $task already exists" >&2; exit 3
 fi
-git -c safe.directory='*' fetch -q --no-tags -- "$mount" "+$from:refs/agentctl/bases/$task"
+git -c safe.directory='*' fetch -q --no-tags --upload-pack="git -c safe.directory='*' upload-pack" -- "$mount" "+$from:refs/agentctl/bases/$task"
 git worktree add -q -b "agent/$task" "$tasks/$task" "refs/agentctl/bases/$task"
 git rev-parse "refs/agentctl/bases/$task"
 `

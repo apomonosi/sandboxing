@@ -378,6 +378,31 @@ func TestSetup_NeedsGitAndMount(t *testing.T) {
 	}
 }
 
+// TestSetup_ProjectOwnedByAnotherUser: on Incus the project mount shows up
+// owned by a user the guest doesn't map (nobody), and git refuses to read
+// a repository it doesn't own unless safe.directory reaches upload-pack
+// too. Changing the owner needs root, so this runs only as root.
+func TestSetup_ProjectOwnedByAnotherUser(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to give the project to another user")
+	}
+	f := newFixture(t)
+	hostHead := git(t, f.host, "rev-parse", "HEAD")
+	if out, err := exec.Command("chown", "-R", "65534:65534", f.host).CombinedOutput(); err != nil {
+		t.Skipf("chown: %v\n%s", err, out)
+	}
+	if base := f.setup(t); base != hostHead {
+		t.Errorf("Setup base = %s, want the host's HEAD %s", base, hostHead)
+	}
+	base, err := NewTask(f.ctx, f.ex, f.l, "second", "")
+	if err != nil {
+		t.Fatalf("NewTask from a project owned by another user: %v", err)
+	}
+	if base != hostHead {
+		t.Errorf("NewTask base = %s, want %s", base, hostHead)
+	}
+}
+
 func TestSetup_RefusesNonEmptyTarget(t *testing.T) {
 	f := newFixture(t)
 	writeFile(t, filepath.Join(f.l.Repo, "something"), "x")
