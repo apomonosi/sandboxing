@@ -49,7 +49,10 @@ In review mode the project is mounted **read-only**, and your repository's
   may start a task itself, when part of the work belongs on a branch of
   its own: it says so, and the task shows up like any other. A task it
   starts from its own unfetched commits can be fetched once the task
-  those commits are on has been.
+  those commits are on has been. It may also bring a subtask's work back
+  into its own task (a merge, or a cherry-pick of just the subtask's
+  commits when it started from your branch) and then remove the subtask,
+  telling you so; it removes only tasks it started.
 - The agent never needs git credentials: nothing is pushed from the
   sandbox.
 - The agent is told all this: agentctl writes a short guide into the

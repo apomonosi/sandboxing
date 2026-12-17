@@ -172,9 +172,10 @@ func TestGuide_SubtaskRecipeWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 	blocks := shBlocks(string(guide))
-	if len(blocks) != 2 {
-		t.Fatalf("the guide has %d sh blocks, want 2 (from the host, from a commit):\n%s", len(blocks), guide)
+	if len(blocks) != 5 {
+		t.Fatalf("the guide has %d sh blocks, want 5 (start from the host, start from a commit, merge, cherry-pick, remove):\n%s", len(blocks), guide)
 	}
+	start, startFrom, merge, pick, remove := blocks[0], blocks[1], blocks[2], blocks[3], blocks[4]
 	agent := func(script string) {
 		t.Helper()
 		if out, err := exec.Command("sh", "-ec", script).CombinedOutput(); err != nil {
@@ -194,7 +195,7 @@ func TestGuide_SubtaskRecipeWorks(t *testing.T) {
 	}
 
 	// From the host's HEAD.
-	agent(strings.Replace(blocks[0], "t=<task>", "t=fix-docs", 1))
+	agent(strings.Replace(start, "t=<task>", "t=fix-docs", 1))
 	commit("fix-docs", "docs.md")
 	out, err := executeProvider(t, p, "--output", "json", "changes", "list", "demo")
 	if err != nil || !strings.Contains(out, `"name": "fix-docs"`) {
@@ -206,7 +207,7 @@ func TestGuide_SubtaskRecipeWorks(t *testing.T) {
 
 	// From a commit on the agent's own task: fetchable once that task is.
 	parent := commit("default", "base-work.go")
-	agent(strings.NewReplacer("t=<task>", "t=follow-up", "<commit>", parent).Replace(blocks[1]))
+	agent(strings.NewReplacer("t=<task>", "t=follow-up", "<commit>", parent).Replace(startFrom))
 	commit("follow-up", "more.go")
 	if _, err := executeProvider(t, p, "changes", "fetch", "demo", "follow-up"); err == nil {
 		t.Error("follow-up fetched before the task its base is on")
@@ -215,6 +216,53 @@ func TestGuide_SubtaskRecipeWorks(t *testing.T) {
 		if out, err := executeProvider(t, p, "changes", "fetch", "demo", task); err != nil {
 			t.Fatalf("fetch %s: %v\n%s", task, err, out)
 		}
+	}
+
+	// Bringing subtasks back into the main task, in its worktree. The host
+	// moves on first, so a plain merge of fix-docs would drag that commit
+	// in; the cherry-pick takes only fix-docs' own.
+	if err := os.WriteFile(filepath.Join(project, "host.txt"), []byte("host\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, project, "add", ".")
+	runGit(t, project, "commit", "-q", "-m", "host moves on")
+	fresh := strings.Replace(start, "t=<task>", "t=fix-more", 1)
+	agent(fresh)
+	commit("fix-more", "more-docs.md")
+	main := repo + ".agentctl/default"
+	inMain := func(script string) {
+		t.Helper()
+		cmd := exec.Command("sh", "-ec", script)
+		cmd.Dir = main
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s\n%s", err, script, out)
+		}
+	}
+	inMain(strings.ReplaceAll(pick, "<sub>", "fix-more"))
+	inMain(strings.ReplaceAll(merge, "<sub>", "follow-up"))
+	for _, sub := range []string{"fix-more", "follow-up", "fix-docs"} {
+		agent(strings.Replace(remove, "t=<sub>", "t="+sub, 1))
+	}
+
+	out, err = executeProvider(t, p, "--output", "json", "changes", "list", "demo")
+	if err != nil {
+		t.Fatalf("changes list: %v\n%s", err, out)
+	}
+	for _, gone := range []string{"fix-more", "follow-up", "fix-docs"} {
+		if strings.Contains(out, `"name": "`+gone+`"`) {
+			t.Errorf("%s still listed after removing it:\n%s", gone, out)
+		}
+	}
+	if strings.Contains(out, "host moves on") {
+		t.Errorf("the host's own commit shows up as the task's:\n%s", out)
+	}
+	for _, want := range []string{"add more-docs.md", "add more.go", "add base-work.go"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("default lacks %q after bringing the subtasks in:\n%s", want, out)
+		}
+	}
+	if out, err := executeProvider(t, p, "changes", "fetch", "demo", "default"); err != nil {
+		t.Fatalf("fetch default after the merges: %v\n%s", err, out)
 	}
 }
 
