@@ -45,7 +45,11 @@ In review mode the project is mounted **read-only**, and your repository's
   own worktree at `<project>.agentctl/<task>`. A task called `default` is
   created with the clone; `agentctl task new <sandbox> <task>` starts
   another from your repository's current `HEAD` (or `--from <branch>`), so
-  several agents can work in one sandbox without sharing files.
+  several agents can work in one sandbox without sharing files. The agent
+  may start a task itself, when part of the work belongs on a branch of
+  its own: it says so, and the task shows up like any other. A task it
+  starts from its own unfetched commits can be fetched once the task
+  those commits are on has been.
 - The agent never needs git credentials: nothing is pushed from the
   sandbox.
 - The agent is told all this: agentctl writes a short guide into the

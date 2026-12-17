@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -150,4 +151,79 @@ func TestRenderGuide_Review(t *testing.T) {
 			t.Errorf("guide has %q for a sandbox without it:\n%s", unwanted, g)
 		}
 	}
+}
+
+// TestGuide_SubtaskRecipeWorks runs the guide's subtask recipe as the agent
+// would, copied from the guide it was given: the task appears in `changes
+// list`, and fetches.
+func TestGuide_SubtaskRecipeWorks(t *testing.T) {
+	project, guestRoot := reviewFixture(t)
+	p := localGuest{fake.New()}
+	for _, args := range [][]string{
+		{"create", "demo", "--image=ubuntu", "--mount-none", "--mount-review", project},
+		{"start", "demo"},
+	} {
+		if out, err := executeProvider(t, p, args...); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+	}
+	guide, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".agentctl", "SANDBOX.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := shBlocks(string(guide))
+	if len(blocks) != 2 {
+		t.Fatalf("the guide has %d sh blocks, want 2 (from the host, from a commit):\n%s", len(blocks), guide)
+	}
+	agent := func(script string) {
+		t.Helper()
+		if out, err := exec.Command("sh", "-ec", script).CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s\n%s", err, script, out)
+		}
+	}
+	repo := filepath.Join(guestRoot, project)
+	commit := func(task, file string) string {
+		t.Helper()
+		wt := repo + ".agentctl/" + task
+		if err := os.WriteFile(filepath.Join(wt, file), []byte(file+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, wt, "add", "-A")
+		runGit(t, wt, "commit", "-q", "-m", "add "+file)
+		return runGit(t, wt, "rev-parse", "HEAD")
+	}
+
+	// From the host's HEAD.
+	agent(strings.Replace(blocks[0], "t=<task>", "t=fix-docs", 1))
+	commit("fix-docs", "docs.md")
+	out, err := executeProvider(t, p, "--output", "json", "changes", "list", "demo")
+	if err != nil || !strings.Contains(out, `"name": "fix-docs"`) {
+		t.Fatalf("changes list = %v\n%s", err, out)
+	}
+	if out, err := executeProvider(t, p, "changes", "fetch", "demo", "fix-docs"); err != nil {
+		t.Fatalf("fetch fix-docs: %v\n%s", err, out)
+	}
+
+	// From a commit on the agent's own task: fetchable once that task is.
+	parent := commit("default", "base-work.go")
+	agent(strings.NewReplacer("t=<task>", "t=follow-up", "<commit>", parent).Replace(blocks[1]))
+	commit("follow-up", "more.go")
+	if _, err := executeProvider(t, p, "changes", "fetch", "demo", "follow-up"); err == nil {
+		t.Error("follow-up fetched before the task its base is on")
+	}
+	for _, task := range []string{"default", "follow-up"} {
+		if out, err := executeProvider(t, p, "changes", "fetch", "demo", task); err != nil {
+			t.Fatalf("fetch %s: %v\n%s", task, err, out)
+		}
+	}
+}
+
+// shBlocks returns the ```sh blocks of a Markdown document.
+func shBlocks(md string) []string {
+	var out []string
+	for _, part := range strings.Split(md, "```sh\n")[1:] {
+		body, _, _ := strings.Cut(part, "```")
+		out = append(out, body)
+	}
+	return out
 }

@@ -185,8 +185,9 @@ sandbox, so it knows where it is without you explaining it each session:
 
 - how its work gets out: in [review mode](review-mode.md), that each task
   is a worktree on branch `agent/<task>`, that it should commit there, and
-  that you fetch, review and merge on the host; in live mode, that it is
-  editing your files directly;
+  that you fetch, review and merge on the host, and how to start a
+  subtask of its own when part of the work belongs on a separate branch;
+  in live mode, that it is editing your files directly;
 - which host folders it has, read-only or writable;
 - that the network is limited, and that it should ask you for a host
   (naming the `agentctl network allow` command) rather than work around a
