@@ -159,6 +159,15 @@ func TestFiles_StatCatWrite(t *testing.T) {
 	if _, err := executeStdin(t, p, "x", "files", "write", "demo", filepath.Join(dir, "nodir", "f")); err == nil || !strings.Contains(err.Error(), "doesn't exist") {
 		t.Errorf("write into a missing folder = %v", err)
 	}
+	if _, err := executeStdin(t, p, "notes", "files", "write", "demo", "~/notes.md"); err != nil {
+		t.Errorf("write ~/notes.md: %v", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(os.Getenv("HOME"), "notes.md")); string(data) != "notes" {
+		t.Errorf("~/notes.md holds %q", data)
+	}
+	if _, err := executeStdin(t, p, "x", "files", "write", "demo", "~"); err == nil {
+		t.Error("write ~ was accepted")
+	}
 }
 
 func TestFiles_Grep(t *testing.T) {

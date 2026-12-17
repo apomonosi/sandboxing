@@ -241,7 +241,7 @@ The VS Code extension's Sandbox Files view is built on these.
 | `files ls <name> <folder>` | List a folder: name, type (`file`, `dir`, `link-file`, `link-dir`, `other`), size, modification time. |
 | `files stat <name> <path>` | Say what is at a path, or that nothing is. |
 | `files cat <name> <file>` | Print a file (at most 32 MiB). On a terminal, control characters are escaped. |
-| `files write [--new] <name> <file>` | Write stdin to a file, in place (its mode is kept), or as a new file in an existing folder; `--new` refuses to replace one. |
+| `files write [--new] <name> <file>` | Write stdin to a file, in place (its mode is kept), or as a new file in an existing folder; `--new` refuses to replace one. `~/` is the sandbox user's home. |
 | `files grep [--regex] [-i] <name> <folder> <text>` | Search the files under a folder: `git grep` in a git worktree (tracked and untracked files, not ignored ones), `grep -r` elsewhere. Binary files are skipped; at most 1000 matches. |
 
 With `--output json`, `ls`, `stat` and `grep` print one document each

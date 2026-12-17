@@ -2,7 +2,7 @@
   "name": "agentctl",
   "displayName": "agentctl: sandboxed coding agents",
   "description": "Run coding agents in agentctl VM sandboxes and review what they commit, from VS Code.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "apomonosi",
   "license": "MIT",
   "repository": {
@@ -259,6 +259,29 @@
         "icon": "$(add)"
       },
       {
+        "command": "agentctl.notes.add",
+        "title": "Add Note",
+        "category": "agentctl"
+      },
+      {
+        "command": "agentctl.notes.delete",
+        "title": "Delete Note",
+        "category": "agentctl",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "agentctl.notes.deleteThread",
+        "title": "Discard These Notes",
+        "category": "agentctl",
+        "icon": "$(close)"
+      },
+      {
+        "command": "agentctl.notes.send",
+        "title": "Send Review Notes to Agent",
+        "category": "agentctl",
+        "icon": "$(send)"
+      },
+      {
         "command": "agentctl.openAgent",
         "title": "Open Agent Terminal",
         "category": "agentctl",
@@ -370,6 +393,32 @@
           "command": "agentctl.files.refresh",
           "when": "view == agentctl.files",
           "group": "navigation@9"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "agentctl.notes.add",
+          "group": "inline",
+          "when": "commentController == agentctl.reviewNotes"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "agentctl.notes.send",
+          "group": "navigation@1",
+          "when": "commentController == agentctl.reviewNotes && !commentThreadIsEmpty"
+        },
+        {
+          "command": "agentctl.notes.deleteThread",
+          "group": "navigation@2",
+          "when": "commentController == agentctl.reviewNotes && !commentThreadIsEmpty"
+        }
+      ],
+      "comments/comment/title": [
+        {
+          "command": "agentctl.notes.delete",
+          "group": "inline",
+          "when": "commentController == agentctl.reviewNotes"
         }
       ],
       "view/item/context": [
@@ -519,6 +568,11 @@
           "group": "1_open@1"
         },
         {
+          "command": "agentctl.notes.send",
+          "when": "viewItem =~ /^review\\.task\\./",
+          "group": "1_open@2"
+        },
+        {
           "command": "agentctl.review",
           "when": "viewItem =~ /^review\\.task\\.(toFetch|toMerge|movedOn|merged)$/",
           "group": "1_open@2"
@@ -580,6 +634,18 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "agentctl.notes.add",
+          "when": "false"
+        },
+        {
+          "command": "agentctl.notes.delete",
+          "when": "false"
+        },
+        {
+          "command": "agentctl.notes.deleteThread",
+          "when": "false"
+        },
         {
           "command": "agentctl.revealFolder",
           "when": "false"

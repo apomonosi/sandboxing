@@ -54,6 +54,15 @@ can't do either.
   commits take. See [How the branches fit together](review-mode.md#how-the-branches-fit-together).
   Uncommitted files can be accepted or discarded in the sandbox, one at a
   time or several selected at once.
+- **Review notes for the agent.** In a task's diff, click **+** beside a
+  line on the right-hand side (or select several lines first) and write
+  what should change; files of a task's worktree opened from Sandbox Files
+  take notes too. *Send Review Notes to Agent* (on a note, or right-click
+  the task) writes every note on that task, with the file, line and the
+  line's text, to `~/.agentctl/review-notes-<task>.md` in the sandbox, and
+  types a request to read it into the agent's prompt, opening its terminal
+  if need be. It doesn't press Enter: add to it or send it as it is. Notes
+  live in the window until sent, and are cleared once they are.
 - **The same actions everywhere.** As elsewhere in VS Code, every action
   is on the item's right-click menu as well as its icons, and in the
   Command Palette as `agentctl: …`, where it acts on what's selected in the
@@ -261,6 +270,8 @@ sandbox can do.
   agentctl's [escape-sequence filter](../admin/security-model.md#terminal-output):
   the sandbox can't read or write your clipboard through VS Code's
   terminal. Treat links it prints like links in an email.
+- **Review notes only go in.** They are written to a file in the sandbox
+  and typed into the agent's prompt; nothing comes back out that way.
 - **An agent's alert is only a message.** Its notifications reach VS Code
   through a file agentctl writes, cut short, cleaned and rate-limited; the
   extension shows the text and does nothing else with it.

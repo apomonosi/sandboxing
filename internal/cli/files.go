@@ -92,10 +92,11 @@ printf 'agentctl-cat-v1\0'
 exec cat -- "$p"
 `
 
-// writeScript writes stdin to $1: in place if it exists (so its mode,
-// owner and links stay), else as a new file in an existing folder. With
-// $2 = new it refuses to replace anything.
+// writeScript writes stdin to $1 (a leading ~/ is the home): in place if
+// it exists (so its mode, owner and links stay), else as a new file in an
+// existing folder. With $2 = new it refuses to replace anything.
 const writeScript = `p=$1 how=$2
+case $p in "~/"*) p=$HOME/${p#"~/"} ;; esac
 d=$(dirname -- "$p")
 if [ ! -d "$d" ]; then echo "$d doesn't exist" >&2; exit 4; fi
 if [ -d "$p" ]; then echo "$p is a folder" >&2; exit 3; fi
@@ -502,13 +503,17 @@ sandbox.`,
 		Short: "Write stdin to a file in the sandbox, replacing its content",
 		Long: `Write stdin to a file in the sandbox. An existing file is overwritten in
 place, keeping its mode; a new one is created in an existing folder. With
---new, an existing file is an error.`,
+--new, an existing file is an error. ~/ at the start of <file> is the
+sandbox user's home.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
-			pth, err := guestPath(args[1])
+			pth, err := checkGuestPath(args[1], true)
 			if err != nil {
 				return err
+			}
+			if pth == "~" {
+				return errors.New("~ is a folder")
 			}
 			data, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxFileSize+1))
 			if err != nil {

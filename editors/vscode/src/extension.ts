@@ -31,6 +31,8 @@ import {
 } from "./present";
 import { SANDBOX_SCHEME } from "./guestfs";
 import { EditorRefresher, SandboxFS, SandboxFilesTree, searchSandbox } from "./sandboxfiles";
+import { notesFile, notesMarkdown, notesPrompt } from "./notes";
+import { ReviewNotes } from "./reviewnotes";
 import { readSettings } from "./settings";
 import { ChangeDecorations, ChangesTree, Node, SandboxTree } from "./trees";
 import { ChangesListing, CreatePlan, FileChange, Instance, PlanMount, SecretDecl, Task } from "./types";
@@ -490,6 +492,46 @@ export function activate(context: vscode.ExtensionContext): void {
     }
   });
 
+  const notes = new ReviewNotes(() => changes.listings(), SCHEME, SANDBOX_SCHEME);
+  context.subscriptions.push(notes);
+  register("agentctl.notes.add", (reply: vscode.CommentReply) => notes.add(reply));
+  register("agentctl.notes.delete", (c: vscode.Comment) => notes.deleteNote(c));
+  register("agentctl.notes.deleteThread", (t: vscode.CommentThread) => notes.deleteThread(t));
+  register("agentctl.notes.send", async (arg?: Node | vscode.CommentThread) => {
+    let ref: TaskRef | undefined;
+    if (arg && "uri" in arg && "comments" in arg) {
+      const where = notes.threadTarget(arg);
+      const listing = where && changes.listing(where.sandbox);
+      const task = listing?.tasks.find((t) => t.name === where?.task);
+      if (!listing || !task) {
+        throw new Error("this note's task isn't in a running review sandbox any more");
+      }
+      ref = { listing, task };
+    } else {
+      ref = await taskArg(arg, "send review notes to", (t) => notes.count(changes.listings().find((l) => l.tasks.includes(t))?.sandbox ?? "", t.name) > 0);
+    }
+    if (!ref) {
+      return;
+    }
+    const { listing, task } = ref;
+    const { notes: list, threads } = notes.collect(listing.sandbox, task.name);
+    if (list.length === 0) {
+      void vscode.window.showInformationMessage(
+        `No notes on ${displaySafe(task.name)} yet: in one of its diffs, click + beside a line on the right to write one.`,
+      );
+      return;
+    }
+    const file = notesFile(task.name);
+    await client().filesWrite(listing.sandbox, file, new TextEncoder().encode(notesMarkdown(task.name, list)), false);
+    for (const t of threads) {
+      notes.deleteThread(t);
+    }
+    await terminals.type(client(), listing, task, notesPrompt(task.name, list.length));
+    void vscode.window.showInformationMessage(
+      `${list.length === 1 ? "1 note" : `${list.length} notes`} written to ${file} in ${displaySafe(listing.sandbox)}; the request to read them is typed into the agent's prompt. Press Enter there to send it.`,
+    );
+  });
+
   register("agentctl.deleteTask", async (n?: Node) => {
     const ref = await taskArg(n, "delete");
     if (!ref) {
@@ -903,6 +945,26 @@ class AgentTerminals implements vscode.Disposable {
       entry.watch = new NoticeWatch(notifyFile, (n) => this.notice(key, n));
     }
     t.show();
+  }
+
+  /**
+   * Types text into a task's agent prompt without pressing Enter, opening
+   * the terminal first if need be (and giving the agent a moment to
+   * start).
+   */
+  async type(client: Agentctl, listing: ChangesListing, task: Task, text: string): Promise<void> {
+    const key = `${listing.sandbox}/${task.name}`;
+    let entry = this.open_.get(key);
+    if (!entry) {
+      await this.open(client, listing, task);
+      entry = this.open_.get(key);
+      if (!entry) {
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    entry.terminal.show();
+    entry.terminal.sendText(text, false);
   }
 
   /** A fresh, empty notify file for a task's terminal, in the extension's own storage. */

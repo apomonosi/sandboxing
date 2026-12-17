@@ -117,6 +117,8 @@ func renderGuide(in guideInput) string {
 		p("  `.gitlab-ci.yml`, `.vscode/`, `.devcontainer/`, `.husky/`, ...) need the user's separate approval")
 		p("  to leave the sandbox. Touch them only when the task needs it, and say that you did.")
 		p("- The clone has the host's commits, not its uncommitted files. If something seems missing, ask.")
+		p("- The user may leave review notes on lines of your changes in `~/.agentctl/review-notes-<task>.md`.")
+		p("  When asked to, read the file, address each note (or say why not), and commit.")
 		p("")
 		p("### Starting a subtask")
 		p("")
