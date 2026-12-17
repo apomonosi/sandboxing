@@ -83,6 +83,8 @@ spec:
   agents:
     allowed: [string]            # the only agents --agent accepts (pi,
                                   # opencode, ...); unset: any
+    piPackages: [string]         # pi packages installed once pi is there:
+                                  # npm:<package>[@version] or git:<host>/<path>
   modelProviders:                  # model endpoints the harnesses are
                                    # configured for (agentctl models sync)
     - id: string                 # provider name in the harnesses: a-z 0-9 - _
@@ -430,6 +432,7 @@ profile with ad-hoc `create` flags:
   denial
 - `agents.allowed`: **narrow-only**: once a layer sets it, later lists
   intersect with it
+- `agents.piPackages`: **union**
 - `modelProviders`: by `id`; a later layer's provider **replaces** an
   earlier one
 

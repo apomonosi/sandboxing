@@ -1,11 +1,12 @@
 // Notifications from agents in sandboxes. agentctl exec --notify-file
 // writes one JSON line per notification the agent's terminal output asks
-// for (a bell, OSC 9, 99 or 777); this reads them. Nothing here imports
+// for (a bell, OSC 9, 99 or 777, or an OSC 7501 status record saying it
+// is blocked on you, which pi and pi-subagents send); this reads them. Nothing here imports
 // vscode, so it can be tested on its own.
 
 import { displaySafe } from "./present";
 
-export type NoticeKind = "bell" | "osc9" | "osc99" | "osc777";
+export type NoticeKind = "bell" | "osc9" | "osc99" | "osc777" | "osc7501";
 
 export interface Notice {
   kind: NoticeKind;
@@ -13,7 +14,7 @@ export interface Notice {
   text: string;
 }
 
-const KINDS: ReadonlySet<string> = new Set(["bell", "osc9", "osc99", "osc777"]);
+const KINDS: ReadonlySet<string> = new Set(["bell", "osc9", "osc99", "osc777", "osc7501"]);
 
 /** At most this much text is shown from one notice. */
 export const MAX_NOTICE_TEXT = 200;

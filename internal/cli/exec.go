@@ -83,7 +83,7 @@ func newExecCmd() *cobra.Command {
 	addWorkdirFlag(cmd)
 	cmd.Flags().BoolP("tty", "t", false, "always give the command a terminal (default: only when agentctl's own input and output are terminals)")
 	cmd.Flags().BoolP("no-tty", "T", false, "never give the command a terminal, so its output arrives byte for byte")
-	cmd.Flags().String("notify-file", "", "append the notifications the command's terminal output asks for (bell, OSC 9/99/777) to this host file, one JSON line each; only output that goes to a terminal is read")
+	cmd.Flags().String("notify-file", "", "append the notifications the command's terminal output asks for (bell, OSC 9/99/777, blocked OSC 7501 status) to this host file, one JSON line each; only output that goes to a terminal is read")
 	return cmd
 }
 

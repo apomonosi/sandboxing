@@ -1,7 +1,9 @@
 package profile
 
 import (
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -16,6 +18,10 @@ type AgentPolicy struct {
 	// intersect, so a personal profile can't add an agent an org profile
 	// left out.
 	Allowed []string `yaml:"allowed"`
+	// PiPackages are pi packages installed for the sandbox user once pi
+	// is there, e.g. "npm:pi-subagents" (pi install's own source syntax;
+	// npm: and git: sources only). Additive on merge, like packages.
+	PiPackages []string `yaml:"piPackages"`
 }
 
 // Restricted reports whether Allowed limits the agents at all.
@@ -189,17 +195,32 @@ func validateDeny(n NetworkPolicy, agents AgentPolicy) []error {
 			errs = append(errs, fmt.Errorf("agents.allowed[%d] is empty", i))
 		}
 	}
+	for i, pkg := range agents.PiPackages {
+		if !ValidPiPackage(pkg) {
+			errs = append(errs, fmt.Errorf("agents.piPackages[%d]: %q isn't an npm:<package> or git:<host>/<path> source", i, pkg))
+		}
+	}
+	if len(agents.PiPackages) > 0 && agents.Restricted() && !slices.Contains(agents.Allowed, "pi") {
+		errs = append(errs, errors.New("agents.piPackages: the profile doesn't allow pi"))
+	}
 	return errs
 }
 
 // mergeAgents intersects: once a layer restricts the agents, later layers
 // can only narrow the list.
+// PiPackages are a union.
 func mergeAgents(base, override AgentPolicy) AgentPolicy {
+	var pkgs []string
+	for _, p := range append(append([]string{}, base.PiPackages...), override.PiPackages...) {
+		if !slices.Contains(pkgs, p) {
+			pkgs = append(pkgs, p)
+		}
+	}
 	switch {
 	case !base.Restricted():
-		return AgentPolicy{Allowed: cloneOrNil(override.Allowed)}
+		return AgentPolicy{Allowed: cloneOrNil(override.Allowed), PiPackages: pkgs}
 	case !override.Restricted():
-		return AgentPolicy{Allowed: cloneOrNil(base.Allowed)}
+		return AgentPolicy{Allowed: cloneOrNil(base.Allowed), PiPackages: pkgs}
 	}
 	out := []string{}
 	for _, a := range base.Allowed {
@@ -207,7 +228,19 @@ func mergeAgents(base, override AgentPolicy) AgentPolicy {
 			out = append(out, a)
 		}
 	}
-	return AgentPolicy{Allowed: out}
+	return AgentPolicy{Allowed: out, PiPackages: pkgs}
+}
+
+// piPackageSource is what agents.piPackages takes: an npm package
+// (npm:name, npm:@scope/name, optionally @version) or a git repository
+// (git:host/path). pi install takes local paths and other URLs too; a
+// profile has no business naming a path in the guest, and the rest can be
+// written as git:.
+var piPackageSource = regexp.MustCompile(`^(npm:(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*(@[A-Za-z0-9._~^<>=*+-]+)?|git:[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?/[A-Za-z0-9._~/-]+(@[A-Za-z0-9._/-]+)?)$`)
+
+// ValidPiPackage reports whether s is a source agents.piPackages takes.
+func ValidPiPackage(s string) bool {
+	return piPackageSource.MatchString(s) && !strings.Contains(s, "..")
 }
 
 func cloneOrNil(s []string) []string {

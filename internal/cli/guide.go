@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -266,6 +267,32 @@ func renderGuide(in guideInput) string {
 			}
 			p("- %s at %s", label, mp.BaseURL)
 		}
+	}
+
+	if slices.ContainsFunc(in.rec.PiPackages, isSubagents) {
+		p("")
+		p("## Subagents (pi-subagents)")
+		p("")
+		p("pi here has pi-subagents: the `subagent` tools start child pi sessions (scout, worker, reviewer,")
+		p("oracle, ...). They run in this sandbox, with the same files, network and model as you.")
+		p("")
+		if mode == ModeReview {
+			p("- Use subagents for help within your task: a scout to search, a reviewer to check your")
+			p("  changes, workers on parts of the change. Their work comes back into your task's worktree, and")
+			p("  reaches the user as your task's commits.")
+			p("- Give workers that write in parallel `worktree: true`, so each gets a worktree of its own;")
+			p("  apply what they return in your task's worktree, and commit there. Their worktrees and branches")
+			p("  stay in the sandbox: only `agent/<task>` branches reach the user.")
+			p("- Start an agentctl subtask (above) instead when the work should reach the user as a task of its")
+			p("  own, to review and merge separately.")
+		} else {
+			p("- Use subagents for help with your work: a scout to search, a reviewer to check your changes,")
+			p("  workers on parts of the change. Give workers that write in parallel `worktree: true`.")
+		}
+		p("- Session sharing, external machines and panes are turned off (in")
+		p("  `~/%s`): they reach outside the sandbox. Leave them off.", subagentsConfigPath)
+		p("- The `researcher` and `evidence-auditor` agents need web access the sandbox may not have; if")
+		p("  their requests are refused, tell the user which hosts they need instead of working around it.")
 	}
 
 	if in.rec.Agents != nil {

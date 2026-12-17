@@ -32,6 +32,8 @@ type createPlan struct {
 	Secrets []profile.Secret `json:"secrets"`
 	// Agents, when present, are the only agents the profiles allow.
 	Agents *[]string `json:"agents,omitempty"`
+	// PiPackages are installed once pi is in the sandbox.
+	PiPackages []string `json:"piPackages,omitempty"`
 	// ModelProviders are the model endpoints `models sync` configures.
 	ModelProviders []planModelProvider `json:"modelProviders"`
 }
@@ -151,6 +153,7 @@ func buildCreatePlan(name, providerName, image string, profiles []string, agentS
 		a := append([]string{}, policy.Agents.Allowed...)
 		pl.Agents = &a
 	}
+	pl.PiPackages = append([]string(nil), policy.Agents.PiPackages...)
 	pl.ModelProviders = []planModelProvider{}
 	for _, m := range policy.ModelProviders {
 		pl.ModelProviders = append(pl.ModelProviders, planModelProvider{ID: m.ID, Name: m.DisplayName(), BaseURL: m.BaseURL, Discover: m.DiscoverMode(), APIKeySecret: m.APIKeySecret})
@@ -213,6 +216,9 @@ func renderCreatePlan(w io.Writer, pl createPlan, json bool) error {
 		} else {
 			fmt.Fprintf(w, "Agents: only %s (agents.allowed)\n", strings.Join(*pl.Agents, ", "))
 		}
+	}
+	if len(pl.PiPackages) > 0 {
+		fmt.Fprintf(w, "pi packages: %s (agents.piPackages; installed once pi is there)\n", strings.Join(pl.PiPackages, " "))
 	}
 	for _, p := range pl.Network.Ports {
 		fmt.Fprintf(w, "Published port: host %d -> guest %d/%s\n", p.Host, p.Guest, p.Protocol)

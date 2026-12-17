@@ -2,6 +2,7 @@ package profile
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -142,5 +143,25 @@ func TestValidate_DenyAndProviders(t *testing.T) {
 	}
 	if mp := (ModelProvider{Include: []string{"dsv4*"}, Exclude: []string{"*-embed"}}); !mp.Wanted("dsv41-flash") || mp.Wanted("dsv4-embed") || mp.Wanted("other") {
 		t.Error("Wanted")
+	}
+}
+
+func TestPiPackages(t *testing.T) {
+	for _, ok := range []string{"npm:pi-subagents", "npm:@scope/pkg", "npm:pi-subagents@0.90.0", "npm:x@^1.2", "git:github.com/nicobailon/pi-subagents", "git:github.com/u/r@v1"} {
+		if !ValidPiPackage(ok) {
+			t.Errorf("%q refused", ok)
+		}
+	}
+	for _, bad := range []string{"", "pi-subagents", "./local", "/abs", "npm:", "npm:-rf", "npm:a b", "git:github.com/../x", "https://github.com/u/r", "ssh://git@x/y", "npm:x;rm", "git:-oProxy/x"} {
+		if ValidPiPackage(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	got := Merge(Policy{Agents: AgentPolicy{PiPackages: []string{"npm:a"}}}, Policy{Agents: AgentPolicy{Allowed: []string{"pi"}, PiPackages: []string{"npm:a", "npm:b"}}}).Agents
+	if !slices.Equal(got.PiPackages, []string{"npm:a", "npm:b"}) || !slices.Equal(got.Allowed, []string{"pi"}) {
+		t.Errorf("merged %+v", got)
+	}
+	if errs := validateDeny(NetworkPolicy{}, AgentPolicy{Allowed: []string{"opencode"}, PiPackages: []string{"npm:a"}}); len(errs) != 1 {
+		t.Errorf("piPackages without pi allowed: %v", errs)
 	}
 }

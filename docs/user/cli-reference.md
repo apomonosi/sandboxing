@@ -203,7 +203,7 @@ are never mistaken for agentctl's own. Supports `--preview`/`--dry-run`.
 | `--workdir <dir>` | Run in this absolute guest directory instead of the home directory. A directory that doesn't exist fails the command rather than running it elsewhere |
 | `-t`, `--tty` | Always give the command a terminal, for a full-screen program |
 | `-T`, `--no-tty` | Never give it one, so its output arrives byte for byte (a terminal rewrites line endings) |
-| `--notify-file <file>` | Append the notifications the command's terminal output asks for (a bell, `OSC 9`, `99` or `777`) to this host file, one JSON line each: `{"time", "kind", "text"}`. Only output that goes to a terminal is read |
+| `--notify-file <file>` | Append the notifications the command's terminal output asks for (a bell, `OSC 9`, `99` or `777`, or an `OSC 7501` status record that says it is blocked on you) to this host file, one JSON line each: `{"time", "kind", "text"}`. Only output that goes to a terminal is read |
 
 With neither `-t` nor `-T`, the command gets a terminal when agentctl's
 input and output are both terminals. `-t` needs agentctl's output to be a

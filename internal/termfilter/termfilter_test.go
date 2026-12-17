@@ -183,6 +183,9 @@ func TestFilter_Notify(t *testing.T) {
 		{"OSC 777 other", ESC + "]777;preexec" + ST, "", nil},
 		{"OSC 99", ESC + "]99;i=1:d=0;Task finished" + ST, "", []Notice{{"osc99", "Task finished"}}},
 		{"C1 OSC 9", OSC8 + "9;hi" + ST8, "", []Notice{{"osc9", "hi"}}},
+		{"OSC 7501 blocked", ESC + "]7501;state=blocked:id=subagents/1a2b:app=pi-subagents:kind=question:title=d29ya2Vy:msg=V2FpdGluZyBmb3IgYSByZXBseQ==" + ST, "", []Notice{{"osc7501", "worker: Waiting for a reply"}}},
+		{"OSC 7501 working is no notice", ESC + "]7501;state=working:id=subagents/1a2b:app=pi-subagents:title=d29ya2Vy:msg=UnVubmluZw==" + ST, "", nil},
+		{"OSC 7501 clear is no notice", ESC + "]7501;state=clear:id=subagents/1a2b" + ST, "", nil},
 		{"clipboard is no notice", ESC + "]52;c;aGk=" + BEL, "", nil},
 	}
 	for _, tt := range tests {

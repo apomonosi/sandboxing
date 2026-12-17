@@ -89,6 +89,7 @@ on every start.`,
 			if err := ensureGuestFiles(cmd.Context(), reviewOut(cmd), p, name); err != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "agentctl: warning: %v\n", err)
 			}
+			ensurePiPackages(cmd.Context(), reviewOut(cmd), p, name)
 			if statusErr == nil {
 				if err := ensureReview(cmd.Context(), reviewOut(cmd), p, name, inst.Mounts); err != nil {
 					return err

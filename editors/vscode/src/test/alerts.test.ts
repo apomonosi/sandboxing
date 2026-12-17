@@ -11,12 +11,14 @@ test("notify file lines", () => {
     '{"kind":"osc777","text":42}',
     "[]",
     '{"kind":"osc777","text":"a\\u001b[31mb\\u202e"}',
+    '{"kind":"osc7501","text":"worker: Waiting for a reply"}',
     "",
   ].join("\n");
   assert.deepEqual(parseNotices(text), [
     { kind: "osc9", text: "Claude needs your permission" },
     { kind: "bell", text: "" },
     { kind: "osc777", text: "a?[31mb?" },
+    { kind: "osc7501", text: "worker: Waiting for a reply" },
   ]);
   assert.equal(parseNotices(`{"kind":"osc9","text":"${"x".repeat(500)}"}`)[0].text.length, 200);
 });

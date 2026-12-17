@@ -36,7 +36,9 @@ can't do either.
   notification per task every 30 seconds; `agentctl.agentAlerts` turns off
   the bell or all of it. Agents differ in what they send: Claude Code
   sends one when its `preferredNotifChannel` is `iterm2` or
-  `terminal_bell`, Codex with `tui.notifications` on.
+  `terminal_bell`, Codex with `tui.notifications` on, and
+  [pi-subagents](agent-provisioning.md#pi-packages-and-pi-subagents) when
+  one of its runs waits for your answer.
 - **Sandbox Changes view.** Each task's commits, its changed files
   (protected paths first, marked with a shield; the others badged M, A, D
   or U as in Source Control), and the files it hasn't committed yet,

@@ -2,7 +2,7 @@
   "name": "agentctl",
   "displayName": "agentctl: sandboxed coding agents",
   "description": "Run coding agents in agentctl VM sandboxes and review what they commit, from VS Code.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "apomonosi",
   "license": "MIT",
   "repository": {
@@ -112,7 +112,7 @@
             "off"
           ],
           "enumDescriptions": [
-            "Notification messages (OSC 9, 99, 777) and the terminal bell",
+            "Notification messages (OSC 9, 99, 777), waiting-for-you status (OSC 7501, from pi-subagents) and the terminal bell",
             "Notification messages only, not the bell",
             "None"
           ],

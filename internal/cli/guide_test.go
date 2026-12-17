@@ -146,10 +146,27 @@ func TestRenderGuide_Review(t *testing.T) {
 			t.Errorf("guide lacks %q:\n%s", want, g)
 		}
 	}
-	for _, unwanted := range []string{"on-premise", "## Secrets", "## Agents"} {
+	for _, unwanted := range []string{"on-premise", "## Secrets", "## Agents", "pi-subagents"} {
 		if strings.Contains(g, unwanted) {
 			t.Errorf("guide has %q for a sandbox without it:\n%s", unwanted, g)
 		}
+	}
+}
+
+func TestRenderGuide_Subagents(t *testing.T) {
+	g := renderGuide(guideInput{
+		name:   "demo",
+		mounts: []provider.Mount{{HostPath: "/home/u/proj", GuestPath: review.MountPoint}},
+		rec:    sandboxRecord{PiPackages: []string{"npm:pi-subagents@0.90.0"}},
+	})
+	for _, want := range []string{"## Subagents (pi-subagents)", "`worktree: true`", "only `agent/<task>` branches reach the user", subagentsConfigPath} {
+		if !strings.Contains(g, want) {
+			t.Errorf("guide lacks %q:\n%s", want, g)
+		}
+	}
+	g = renderGuide(guideInput{name: "demo", rec: sandboxRecord{PiPackages: []string{"npm:other"}}})
+	if strings.Contains(g, "pi-subagents") {
+		t.Errorf("guide mentions pi-subagents without it:\n%s", g)
 	}
 }
 

@@ -195,7 +195,11 @@ sandbox, so it knows where it is without you explaining it each session:
   block; for an [on-premise sandbox](on-premise-models.md), that its code
   must not go to cloud AI services;
 - the names of the profile's secrets (never their values), that it must
-  not print or commit them, and the configured model endpoints.
+  not print or commit them, and the configured model endpoints;
+- with [pi-subagents](#pi-packages-and-pi-subagents), how its subagents
+  fit with tasks: helpers within a task, `worktree: true` for workers that
+  write in parallel, an agentctl subtask for work you should review on its
+  own.
 
 The guide is `~/.agentctl/SANDBOX.md`. agentctl also puts it at the top of
 the global instructions file of each agent the profile allows, between
@@ -208,6 +212,55 @@ into the project: the guide never shows up in a commit.
 
 The guide only explains: the limits are enforced whatever the agent makes
 of it.
+
+## pi packages and pi-subagents
+
+A profile can list [pi packages](https://pi.dev/) to install for the
+sandbox user once pi is there:
+
+```yaml
+spec:
+  agents:
+    piPackages: ["npm:pi-subagents"]
+```
+
+agentctl runs `pi install <package> --no-approve` for each, from the home
+folder, right after `create --agent=pi` installs pi, or at the next start
+if that fails. A package that fails is tried again at each start until it
+installs. Sources are `npm:<package>[@version]` or `git:<host>/<path>`:
+npm packages need `registry.npmjs.org`, which the `pi` preset (and
+`--agent=pi`) allows; a git source needs its host allowed. `create --plan`
+lists them.
+
+[pi-subagents](https://github.com/nicobailon/pi-subagents) lets pi hand
+work to child pi sessions: a scout to search, workers, reviewers, an
+oracle for a second opinion, run in parallel or in the background, which
+can ask the parent questions and be steered. They run inside the sandbox,
+as pi does, with the same files, network and model key, so the sandbox's
+limits hold for them too. With it in `piPackages`, agentctl also:
+
+- writes `~/.pi/agent/extensions/subagent/config.json` before installing
+  it, turning off the three features that reach outside the sandbox:
+  `session-sharing` (uploads a transcript to a GitHub Gist),
+  `external-machines` (runs children on other hosts) and `panes` (opens
+  terminal panes through Herdr). The network policy should refuse them
+  anyway; this keeps the agent from trying. A config that is already
+  there, from the profile's `files` or your own, is kept: if you write
+  one, keep that `disabledFeatures` line in it.
+- tells the agent, in [its guide](#what-the-agent-is-told-about-the-sandbox),
+  to use subagents for help within a task and to give workers that write
+  in parallel `worktree: true`. Their worktrees and branches stay in the
+  sandbox: only `agent/<task>` branches reach you, so what they do comes
+  out as the task's commits.
+- in VS Code, a run that waits for an answer from you raises the
+  [needs-you alert](vscode.md#what-it-does) (pi-subagents reports it as an
+  OSC 7501 status record, which agentctl reads).
+
+The `researcher` and `evidence-auditor` agents need web access through
+another package, pi-web-access, and the hosts of the search service it
+uses. The sandbox refuses those unless you allow them
+(`agentctl network allow <sandbox> <host>`): decide that per sandbox, as
+anything the agent can fetch from, it can also send to.
 
 ## What it doesn't do (yet)
 

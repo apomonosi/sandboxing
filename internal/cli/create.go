@@ -303,6 +303,7 @@ func newCreateCmd() *cobra.Command {
 				if err := ensureGuestFiles(cmd.Context(), reviewOut(cmd), p, name); err != nil {
 					return err
 				}
+				ensurePiPackages(cmd.Context(), reviewOut(cmd), p, name)
 				if err := ensureReview(cmd.Context(), reviewOut(cmd), p, name, instSpec.Mounts); err != nil {
 					return err
 				}

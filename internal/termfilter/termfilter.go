@@ -22,6 +22,7 @@ package termfilter
 
 import (
 	"bytes"
+	"encoding/base64"
 	"io"
 	"strconv"
 )
@@ -55,7 +56,8 @@ type Writer struct {
 	DroppedOSC int // count of OSC sequences dropped, for tests and diagnostics
 
 	// Notify, if set, is told of each notification the program asks the
-	// terminal to post: a bell, or OSC 9, 99 or 777. The OSC sequences are
+	// terminal to post: a bell, OSC 9, 99 or 777, or an OSC 7501 status
+	// record that says a program is blocked on the user. The OSC sequences are
 	// still dropped from the output and the bell still passes; Notify only
 	// lets agentctl pass the request on in a form it controls. Text is
 	// exactly what the sandbox sent: the receiver must clean it.
@@ -64,7 +66,7 @@ type Writer struct {
 
 // Notice is one notification a program in the sandbox asked for.
 type Notice struct {
-	Kind string // "bell", "osc9", "osc99" or "osc777"
+	Kind string // "bell", "osc9", "osc99", "osc777" or "osc7501"
 	Text string // the message, raw; empty for a bell
 }
 
@@ -287,7 +289,9 @@ func (f *Writer) notify(n Notice) {
 // noticeOSC recognises the OSC sequences terminals turn into desktop
 // notifications: 9;text (iTerm2, Windows Terminal; not 9;4; progress),
 // 777;notify;title;body (urxvt, foot, Ghostty) and 99;metadata;text
-// (kitty).
+// (kitty); and the OSC 7501 program-status records (Ghostty, Rex) whose
+// state is "blocked": a program, or one of pi-subagents' runs, waiting
+// for the user.
 func noticeOSC(payload []byte) (Notice, bool) {
 	num, rest, ok := bytes.Cut(payload, []byte{';'})
 	if !ok {
@@ -313,6 +317,8 @@ func noticeOSC(payload []byte) (Notice, bool) {
 			text += string(body)
 		}
 		return Notice{Kind: "osc777", Text: text}, true
+	case "7501":
+		return statusNotice(rest)
 	case "99":
 		_, text, ok := bytes.Cut(rest, []byte{';'})
 		if !ok {
@@ -321,4 +327,38 @@ func noticeOSC(payload []byte) (Notice, bool) {
 		return Notice{Kind: "osc99", Text: string(text)}, true
 	}
 	return Notice{}, false
+}
+
+// statusNotice reads an OSC 7501 record, key=value pairs separated by
+// colons, with title and msg in base64:
+// state=blocked:id=subagents/1a2b:app=pi-subagents:kind=question:title=...:msg=...
+// Only a blocked record is a notice; the others report progress.
+func statusNotice(rec []byte) (Notice, bool) {
+	fields := map[string]string{}
+	for _, pair := range bytes.Split(rec, []byte{':'}) {
+		k, v, _ := bytes.Cut(pair, []byte{'='})
+		fields[string(k)] = string(v)
+	}
+	if fields["state"] != "blocked" {
+		return Notice{}, false
+	}
+	decode := func(s string) string {
+		b, err := base64.StdEncoding.DecodeString(s)
+		if err != nil {
+			return ""
+		}
+		return string(b)
+	}
+	title, msg := decode(fields["title"]), decode(fields["msg"])
+	text := title
+	if msg != "" {
+		if text != "" {
+			text += ": "
+		}
+		text += msg
+	}
+	if text == "" {
+		text = "waiting for you"
+	}
+	return Notice{Kind: "osc7501", Text: text}, true
 }

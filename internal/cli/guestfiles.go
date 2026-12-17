@@ -33,11 +33,15 @@ type sandboxRecord struct {
 	Agents *[]string `json:"agents,omitempty"`
 	// ModelProviders are what `models sync` configures the harnesses for.
 	ModelProviders []profile.ModelProvider `json:"modelProviders,omitempty"`
+	// PiPackages are the pi packages the profiles ask for, and
+	// PiPackagesInstalled those agentctl has installed so far.
+	PiPackages          []string `json:"piPackages,omitempty"`
+	PiPackagesInstalled []string `json:"piPackagesInstalled,omitempty"`
 }
 
 // empty reports whether the record holds nothing worth keeping.
 func (r sandboxRecord) empty() bool {
-	return len(r.Files) == 0 && len(r.Secrets) == 0 && len(r.Deny) == 0 && r.Agents == nil && len(r.ModelProviders) == 0
+	return len(r.Files) == 0 && len(r.Secrets) == 0 && len(r.Deny) == 0 && r.Agents == nil && len(r.ModelProviders) == 0 && len(r.PiPackages) == 0
 }
 
 type recordFile struct {
@@ -119,6 +123,7 @@ func recordFromPolicy(policy profile.Policy) (sandboxRecord, error) {
 		Secrets:        policy.EffectiveSecrets(),
 		Deny:           policy.Network.DeniedHosts(),
 		ModelProviders: policy.ModelProviders,
+		PiPackages:     append([]string(nil), policy.Agents.PiPackages...),
 	}
 	if policy.Agents.Restricted() {
 		a := append([]string{}, policy.Agents.Allowed...)
