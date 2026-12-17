@@ -122,3 +122,34 @@ func TestSpawn_ReportsEarlyExitWithLogTail(t *testing.T) {
 		t.Errorf("Spawn error = %v, want it to include the log tail", err)
 	}
 }
+
+// A proxy records the policy format it reads; one whose record is missing,
+// or names another PID, reads as format 1 (started by an agentctl from
+// before formats were recorded).
+func TestRunningFormat(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "egress-proxy.pid")
+	if running, _, err := RunningFormat(pidFile); err != nil || running {
+		t.Fatalf("before spawn: running %v, err %v", running, err)
+	}
+	if _, err := spawnHelper(t, dir, pidFile); err != nil {
+		t.Fatalf("Spawn: %v", err)
+	}
+	t.Cleanup(func() { _ = Stop(context.Background(), pidFile) })
+
+	if running, format, err := RunningFormat(pidFile); err != nil || !running || format != PolicyFormat {
+		t.Errorf("RunningFormat = %v, %d, %v; want running at format %d", running, format, err, PolicyFormat)
+	}
+	if err := os.WriteFile(formatPath(pidFile), []byte("1 9\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, format, _ := RunningFormat(pidFile); format != 1 {
+		t.Errorf("record naming another PID: format %d, want 1", format)
+	}
+	if err := os.Remove(formatPath(pidFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, format, _ := RunningFormat(pidFile); format != 1 {
+		t.Errorf("no record: format %d, want 1", format)
+	}
+}

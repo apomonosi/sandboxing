@@ -95,6 +95,13 @@ type DNSPolicy struct {
 type AllowRule struct {
 	Domain string `yaml:"domain"`
 	Ports  []int  `yaml:"ports"`
+	// LAN, on an exact hostname with ports, lets the sandbox reach the
+	// LAN address that name resolves to, on those ports, while deny-LAN
+	// keeps the rest of the network blocked. It is for a server on your
+	// network that must be called by name (TLS checks the name). Whoever
+	// controls the name's DNS record decides which LAN host that is, so
+	// it is opt-in per rule, never implied by a plain hostname rule.
+	LAN bool `yaml:"lan"`
 }
 
 type PortPublish struct {
@@ -190,7 +197,7 @@ func (n NetworkPolicy) ToProviderNetworkPolicy() provider.NetworkPolicy {
 	rules := n.AllowRules()
 	allow := make([]provider.AllowRule, len(rules))
 	for i, a := range rules {
-		allow[i] = provider.AllowRule{Domain: a.Domain, Ports: append([]int(nil), a.Ports...)}
+		allow[i] = provider.AllowRule{Domain: a.Domain, Ports: append([]int(nil), a.Ports...), LAN: a.LAN}
 	}
 	ports := make([]provider.PortPublish, len(n.Ports))
 	for i, p := range n.Ports {

@@ -106,3 +106,22 @@ func allowFlagRules(allow, allowFiles, presets []string) ([]profile.AllowRule, [
 	}
 	return rules, presets, nil
 }
+
+// lanHostRules reads --allow-lan-host values: allow entries marked LAN
+// (see profile.AllowRule.LAN). profile.CheckLANLiterals refuses one
+// without ports or with a wildcard.
+func lanHostRules(entries []string) ([]profile.AllowRule, error) {
+	var rules []profile.AllowRule
+	for _, e := range entries {
+		rule, err := profile.ParseAllowEntry(e)
+		if err != nil {
+			return nil, fmt.Errorf("invalid --allow-lan-host %q: %w", e, err)
+		}
+		if len(rule.Ports) == 0 {
+			return nil, fmt.Errorf("--allow-lan-host %q has no port: give host:port (e.g. %s:443); a LAN host is reachable only on listed ports", e, e)
+		}
+		rule.LAN = true
+		rules = append(rules, rule)
+	}
+	return rules, nil
+}

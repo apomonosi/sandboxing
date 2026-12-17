@@ -32,6 +32,18 @@ independently capability-gated concern (`ApplyNetworkPolicy` is its own
   both backends — not just allowlisted hosts on it, so it should be a
   deliberate, reviewed decision — see
   [Distributing Profiles Org-Wide](distributing-profiles.md).
+- **Two narrow LAN exceptions, both with ports.** Under deny-LAN, a rule
+  that is a private IP address with its ports opens that address on those
+  ports. A rule marked `lan: true` (`--allow-lan-host`) that is an exact
+  hostname with its ports opens whatever private address the name
+  resolves to, on those ports. The second trusts the name's DNS: whoever
+  controls the record chooses which LAN host is reached, on those ports.
+  It is therefore opt-in per rule. A plain hostname rule never reaches the
+  LAN, so a poisoned or rebound public name (a preset's `pypi.org`, say)
+  still can't. Neither exception covers wildcards, rules without ports,
+  link-local addresses (cloud metadata) or loopback. A profile can carry
+  `lan: true` rules, so review profiles for them as you would for
+  `denyLAN: false`.
 - **Internet egress is default-deny with an explicit allowlist.** A sandbox
   can only reach domains listed in `--allow`/a profile's `allow` entries
   (or added by an allow preset, an allow file, or `--agent`);

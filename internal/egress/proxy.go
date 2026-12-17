@@ -139,7 +139,7 @@ func (p *Proxy) dialAllowed(ctx context.Context, kind, host, port string) (net.C
 	// the destination (see Policy), so a name the allowlist doesn't cover
 	// still gets resolved — and only its LAN addresses are dialed.
 	listed := pol.permits(h, portNum)
-	explicit := pol.permitsLiteral(h, portNum)
+	explicit := pol.permitsLiteral(h, portNum) || pol.permitsLANName(h, portNum)
 	if !listed && pol.DenyLAN {
 		return nil, p.deny(kind, target, "not in the allowlist")
 	}
