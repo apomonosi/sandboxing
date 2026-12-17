@@ -117,7 +117,7 @@ func renderGuide(in guideInput) string {
 		p("  to leave the sandbox. Touch them only when the task needs it, and say that you did.")
 		p("- The clone has the host's commits, not its uncommitted files. If something seems missing, ask.")
 		p("- A new task branches from the host's current commit; the user starts one with")
-		p("  `agentctl tasks new %s <task>`.", in.name)
+		p("  `agentctl task new %s <task>`.", in.name)
 	case ModeLive:
 		p("## Live mode: you edit the user's files directly")
 		p("")
