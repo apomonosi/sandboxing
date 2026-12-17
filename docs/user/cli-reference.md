@@ -225,6 +225,18 @@ sandbox at create time, against whatever base image you named. `image
 build` takes literal distro package names; `create --package` takes the
 portable names below.
 
+### `agentctl image suggest`
+
+List common images for the active backend, in the spelling it takes:
+Incus takes remote images (`images:ubuntu/24.04`), Lima takes templates
+(`template://ubuntu-lts`). With Lima, the list is checked against the
+templates the installed Lima ships (`limactl create --list-templates`),
+and its other Linux templates are listed after the common ones. Any other
+reference the backend accepts still works with `create --image`.
+`--output json` gives `{schemaVersion, provider, images: [{ref, label,
+description, recommended, source}], note}`; the VS Code extension's image
+step reads it.
+
 ## Profiles
 
 ### `agentctl profile list` / `agentctl profile show <name>` / `agentctl profile set <name>`

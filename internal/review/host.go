@@ -250,6 +250,16 @@ func HostAhead(ctx context.Context, dir, commit string) (n int, ok bool) {
 	return n, err == nil
 }
 
+// InHead reports whether commit, a commit in the host repository, is
+// already part of HEAD: a task whose tip is has been merged.
+func InHead(ctx context.Context, dir, commit string) bool {
+	if !isHexID(commit) {
+		return false
+	}
+	_, err := hostGit(ctx, dir, "merge-base", "--is-ancestor", commit, "HEAD")
+	return err == nil
+}
+
 func isHexID(s string) bool {
 	if len(s) != 40 && len(s) != 64 {
 		return false

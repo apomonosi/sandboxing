@@ -318,3 +318,13 @@ type NetworkPolicyRecorder interface {
 	// before agentctl recorded policies, or with --no-network-policy.
 	AppliedNetworkPolicy(ctx context.Context, name string) (NetworkPolicy, bool, error)
 }
+
+// ImageLister is implemented by providers that can say which image
+// references they can create from right now, such as the templates the
+// installed Lima ships. `agentctl image suggest` uses it to drop
+// suggestions the installed backend doesn't have and to offer the rest.
+type ImageLister interface {
+	// AvailableImages returns image references create accepts as they
+	// are, e.g. "template://ubuntu-lts".
+	AvailableImages(ctx context.Context) ([]string, error)
+}

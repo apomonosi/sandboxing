@@ -183,14 +183,16 @@ reads. Its shape is versioned by `schemaVersion` (currently `1`):
 }
 ```
 
-Everything except `project`, `hostBranch`, `hostRef`, `fetched` and
-`hostAhead` comes from the sandbox: treat it as untrusted text.
+Everything except `project`, `hostBranch`, `hostRef`, `fetched`,
+`hostAhead` and `merged` comes from the sandbox: treat it as untrusted text.
 `protected` appears on a file entry when it matches a protected-path
 pattern. `hostBranch` is the branch checked out in your repository
 (absent when `HEAD` is detached). `hostAhead` counts the commits on it
 that the task (as fetched, or else its starting commit) doesn't have:
 above 0, merging needs `--merge-commit`. It is absent when it can't be
-worked out.
+worked out. `merged` is `true` once every commit the sandbox has on the
+task has been fetched and is in your current branch (the text output says
+"merged into branch main").
 
 ## Limits
 

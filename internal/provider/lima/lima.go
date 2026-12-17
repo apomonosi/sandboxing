@@ -427,3 +427,23 @@ func (p *Provider) PendingAgentInstall(ctx context.Context, name string) (string
 func (p *Provider) err(f provider.Feature) error {
 	return provider.StatusError(p.capabilities.Get(f))
 }
+
+// AvailableImages lists the templates the installed Lima ships, as
+// template:// references. `limactl create --list-templates` is used
+// rather than `limactl template ls`, which older Limas don't have.
+func (p *Provider) AvailableImages(ctx context.Context) ([]string, error) {
+	stdout, _, err := p.run(ctx, "create", "--list-templates")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, line := range strings.Split(string(stdout), "\n") {
+		name := strings.TrimSpace(line)
+		// Only plain names: anything else is a message, not a template.
+		if name == "" || strings.ContainsAny(name, " \t/:") {
+			continue
+		}
+		out = append(out, "template://"+name)
+	}
+	return out, nil
+}

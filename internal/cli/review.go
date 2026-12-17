@@ -349,6 +349,9 @@ type taskStatus struct {
 	// so it can't fast-forward and merging needs a merge commit. Absent
 	// when it can't be told.
 	HostAhead *int `json:"hostAhead,omitempty"`
+	// Merged is true when the task has commits and all of them, as the
+	// sandbox has them now, are in the project's current branch.
+	Merged bool `json:"merged,omitempty"`
 }
 
 // hostAhead is review.HostAhead for a listed task: against what was
@@ -394,6 +397,7 @@ func changesListRunE(cmd *cobra.Command, args []string) error {
 		ref := review.HostRef(t.name, tk.Name)
 		ts := taskStatus{Task: tk, HostRef: ref, Fetched: review.ResolveHostRef(cmd.Context(), t.project, ref)}
 		ts.HostAhead = hostAhead(cmd.Context(), t.project, ts)
+		ts.Merged = tk.Tip != "" && tk.Tip != tk.Base && ts.Fetched == tk.Tip && review.InHead(cmd.Context(), t.project, tk.Tip)
 		listing.Tasks = append(listing.Tasks, ts)
 	}
 	if jsonOutput(cmd) {
@@ -411,6 +415,8 @@ func changesListRunE(cmd *cobra.Command, args []string) error {
 		switch {
 		case tk.Tip == "" || tk.Tip == tk.Base:
 			state = "no commits"
+		case tk.Merged:
+			state = "merged into " + strings.TrimPrefix(branchLabel(listing.HostBranch), "your ")
 		case tk.Fetched == tk.Tip:
 			state = "fetched"
 		case tk.Fetched != "":

@@ -200,6 +200,11 @@ func TestCLI_ReviewMode_EndToEnd(t *testing.T) {
 	if got, want := runGit(t, project, "rev-parse", "HEAD"), runGit(t, project, "rev-parse", "refs/agentctl/demo/default"); got != want {
 		t.Errorf("after merge HEAD = %s, want %s", got, want)
 	}
+	out, err = executeProvider(t, p, "--output", "json", "changes", "list", "demo")
+	listing = changesListing{}
+	if err != nil || json.Unmarshal([]byte(out), &listing) != nil || len(listing.Tasks) != 1 || !listing.Tasks[0].Merged {
+		t.Errorf("listing after merge = %+v (%v), want the task merged\n%s", listing, err, out)
+	}
 
 	if out, err = executeProvider(t, p, "changes", "apply", "demo", "default", "notes.txt"); err != nil {
 		t.Fatalf("apply: %v\n%s", err, out)

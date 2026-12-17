@@ -2,6 +2,8 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -68,5 +70,23 @@ func TestVersionJSON(t *testing.T) {
 	var v versionInfo
 	if err := json.Unmarshal([]byte(out), &v); err != nil || v.JSONSchema != JSONSchemaVersion || v.Version == "" {
 		t.Errorf("version = %+v (%v)\n%s", v, err, out)
+	}
+}
+
+// A plan creates nothing: not even the workspace directory the default
+// profile's mount would create.
+func TestCreatePlan_CreatesNoMountDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	out, err := execute(t, fake.New(), "--output", "json", "create", "demo", "--image=ubuntu", "--plan")
+	if err != nil {
+		t.Fatalf("create --plan: %v\n%s", err, out)
+	}
+	ws := filepath.Join(home, "agentctl", "workspaces", "demo")
+	if !strings.Contains(out, ws) {
+		t.Errorf("plan doesn't list the workspace mount %s:\n%s", ws, out)
+	}
+	if _, err := os.Stat(ws); err == nil {
+		t.Errorf("create --plan created %s", ws)
 	}
 }

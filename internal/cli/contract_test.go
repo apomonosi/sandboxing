@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/apomonosi/sandboxing/internal/provider"
 	"github.com/apomonosi/sandboxing/internal/provider/fake"
 	"github.com/apomonosi/sandboxing/internal/review"
 )
@@ -38,6 +42,7 @@ func TestJSONContract(t *testing.T) {
 	for file, args := range docs {
 		writeDoc(t, p, dir, file, args...)
 	}
+	writeImagesDoc(t, dir)
 
 	if out, err := executeProvider(t, p, "create", "demo", "--image=ubuntu", "--mount-none", "--mount-review", project); err != nil {
 		t.Fatalf("create: %v\n%s", err, out)
@@ -85,6 +90,36 @@ func writeDoc(t *testing.T, p localGuest, dir, file string, args ...string) {
 	}
 }
 
+// limaTemplates is a provider that lists Lima templates, registered as
+// "lima" so `image suggest` uses Lima's spelling.
+type limaTemplates struct{ *fake.Provider }
+
+func (limaTemplates) AvailableImages(context.Context) ([]string, error) {
+	return []string{"template://ubuntu-lts", "template://debian-12", "template://fedora", "template://docker", "template://opensuse-leap"}, nil
+}
+
+// writeImagesDoc writes images.json: `image suggest` as the Lima backend
+// answers it.
+func writeImagesDoc(t *testing.T, dir string) {
+	t.Helper()
+	reg := provider.NewRegistry()
+	reg.Register("lima", func() (provider.Provider, error) { return limaTemplates{fake.New()}, nil })
+	root := NewRootCmd(reg)
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"--provider", "lima", "--output", "json", "image", "suggest"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("image suggest: %v\n%s", err, out.String())
+	}
+	if !json.Valid(out.Bytes()) {
+		t.Fatalf("image suggest: not one JSON document:\n%s", out.String())
+	}
+	if err := os.WriteFile(filepath.Join(dir, "images.json"), out.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The extension puts "--" before every positional argument, so that a
 // file the agent named like a flag stays a file name. Each command it
 // runs must accept that shape.
@@ -116,6 +151,26 @@ func TestExtensionArgvShapes(t *testing.T) {
 	}
 	if got["10.1.2.3"] != "allow" || got["inference.example.com"] != "allow" || got["archive.ubuntu.com"] != "preset:apt" || got["pypi.org"] != "preset:pypi" || !pl.Network.DenyLAN {
 		t.Errorf("wizard plan network = %+v", pl.Network)
+	}
+	// The wizard's data folders: a writable scratch folder at its own
+	// path and read-only test cases, beside the review mount.
+	scratch, cases := t.TempDir(), t.TempDir()
+	out, err = run("--output=json", "create", "--plan", "--image=ubuntu", "--mount-only="+scratch+":w",
+		"--mount-only="+cases+":/cases:ro", "--mount-review="+project, "--", "data")
+	if err != nil {
+		t.Fatalf("data folders plan: %v\n%s", err, out)
+	}
+	pl = createPlan{}
+	if err := json.Unmarshal([]byte(out), &pl); err != nil {
+		t.Fatal(err)
+	}
+	mounts := map[string]string{}
+	for _, m := range pl.Mounts {
+		mounts[m.GuestPath] = fmt.Sprintf("%s w=%v review=%v", m.HostPath, m.Writable, m.Review)
+	}
+	if len(mounts) != 3 || mounts[scratch] != scratch+" w=true review=false" || mounts["/cases"] != cases+" w=false review=false" ||
+		!strings.HasSuffix(mounts[review.MountPoint], "review=true") {
+		t.Errorf("data folders plan mounts = %v", mounts)
 	}
 	if out, err := run("create", "--plan", "--image=ubuntu", "--mount-none", "--allow=10.1.2.3", "--", "x"); err == nil {
 		t.Errorf("a LAN address without ports: want an error\n%s", out)

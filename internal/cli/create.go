@@ -192,7 +192,10 @@ func newCreateCmd() *cobra.Command {
 				}
 			}
 
-			instSpec, err := spec.ToInstanceSpec(name, resolvedImage, profileNames, policy, previewRequested(cmd))
+			// --plan creates nothing either: not even a missing mount
+			// directory the profile would create.
+			planOnly, _ := cmd.Flags().GetBool("plan")
+			instSpec, err := spec.ToInstanceSpec(name, resolvedImage, profileNames, policy, previewRequested(cmd) || planOnly)
 			if err != nil {
 				return err
 			}
