@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
+import { missingFeatures } from "../agentctl";
 import {
   SchemaError,
   parseChangesListing,
@@ -52,6 +53,15 @@ const parsers: Record<string, (v: unknown) => unknown> = {
 const dirs = [FIXTURES];
 if (process.env.AGENTCTL_JSON_CONTRACT_DIR) {
   dirs.push(process.env.AGENTCTL_JSON_CONTRACT_DIR);
+}
+
+// Every feature the extension checks for is one agentctl announces: a
+// name added on one side only fails here, not on a user's machine.
+for (const dir of dirs) {
+  test(`version.json from ${dir === FIXTURES ? "fixtures" : "the CLI"} has every feature the extension uses`, () => {
+    const v = parseVersion(load(dir, "version.json"));
+    assert.deepEqual(missingFeatures(v), []);
+  });
 }
 
 for (const dir of dirs) {

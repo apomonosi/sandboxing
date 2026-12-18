@@ -6,7 +6,10 @@ import { after, before, beforeEach, test } from "node:test";
 import {
   Agentctl,
   AgentctlError,
+  REQUIRED_FEATURES,
   SUPPORTED_JSON_SCHEMA,
+  missingFeatures,
+  outdatedMessage,
   allowEntryProblem,
   lanEntryProblem,
   lanHostProblem,
@@ -277,4 +280,27 @@ test("lanEntryProblem agrees with agentctl", () => {
     assert.equal(lanEntryProblem(c.entry, false), undefined, c.entry);
   }
   assert.match(lanEntryProblem("10.20.30.40", true) ?? "", /add the port\(s\), e\.g\. 10\.20\.30\.40:443/);
+});
+
+test("version: an agentctl without the features this extension uses is outdated", () => {
+  const all = Object.keys(REQUIRED_FEATURES);
+  // One from before features were listed: everything is missing.
+  const old = { version: "dev", jsonSchema: 1, commit: "28759ff0a1b2", features: [] };
+  assert.deepEqual(missingFeatures(old), all);
+  assert.match(outdatedMessage(old) ?? "", /commit 28759ff0a1b2\) is older than this extension.*sending review notes/);
+  // One that lacks only ~/ paths in files: review notes is what breaks.
+  const noHome = { ...old, features: all.filter((f) => f !== "files-home") };
+  assert.deepEqual(missingFeatures(noHome), ["files-home"]);
+  assert.match(outdatedMessage(noHome) ?? "", /won't work: sending review notes to the agent\./);
+  assert.equal(outdatedMessage({ ...old, features: [...all, "something-newer"] }), undefined);
+});
+
+test("hasFeature asks agentctl version", { skip }, async () => {
+  stdout(JSON.stringify({ version: "1", jsonSchema: 1, features: ["exec-notify-file"] }));
+  const c = new Agentctl({ bin });
+  assert.equal(await c.hasFeature("exec-notify-file"), true);
+  assert.equal(await c.hasFeature("files-home"), false);
+  assert.deepEqual(calls().at(-1), ["--output=json", "version"]);
+  process.env.STUB_EXIT = "1";
+  assert.equal(await c.hasFeature("exec-notify-file"), false);
 });

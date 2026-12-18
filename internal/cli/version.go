@@ -17,6 +17,22 @@ var Version = "dev"
 // The VS Code extension checks it before reading anything else.
 const JSONSchemaVersion = 1
 
+// Features names what this agentctl can do that it couldn't always: the
+// VS Code extension checks for those it uses and says which are missing,
+// so an agentctl older than the extension is caught at start rather than
+// by a command failing later. Add a name when the CLI gains something the
+// extension starts to use; never rename or remove one.
+var Features = []string{
+	"network",          // network show, allow, revoke
+	"allow-lan-host",   // create and network allow --allow-lan-host
+	"image-suggest",    // image suggest
+	"secrets",          // secret list, set
+	"models-sync",      // models sync
+	"files",            // files ls, stat, cat, write, grep
+	"files-home",       // files ls, write, grep take ~ and ~/...
+	"exec-notify-file", // exec --notify-file
+}
+
 type versionInfo struct {
 	Version    string `json:"version"`
 	JSONSchema int    `json:"jsonSchema"`
@@ -24,6 +40,8 @@ type versionInfo struct {
 	// records it, with "+dirty" for uncommitted changes. It tells two
 	// "dev" builds apart.
 	Commit string `json:"commit,omitempty"`
+	// Features is Features: what the extension may rely on.
+	Features []string `json:"features"`
 }
 
 // buildCommit is the commit go build recorded, or "".
@@ -58,7 +76,7 @@ func newVersionCmd() *cobra.Command {
 		Short: "Print agentctl's version (and, with --output json, its JSON schema version)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			info := versionInfo{Version: Version, JSONSchema: JSONSchemaVersion, Commit: buildCommit()}
+			info := versionInfo{Version: Version, JSONSchema: JSONSchemaVersion, Commit: buildCommit(), Features: Features}
 			if jsonOutput(cmd) {
 				return writeJSON(cmd.OutOrStdout(), info)
 			}

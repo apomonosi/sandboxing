@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { Agentctl, ShowFrom, validName } from "./agentctl";
+import { Agentctl, ShowFrom, outdatedMessage, validName } from "./agentctl";
 import { branchName, displaySafe, protectedFiles, reviewTotals, statusText, taskStage } from "./present";
 import { SANDBOX_SCHEME } from "./guestfs";
 import { editNetwork } from "./network";
@@ -81,17 +81,41 @@ export function activate(context: vscode.ExtensionContext): void {
   // The views redraw from what was loaded, and updateStatus runs on
   // their change events. A refresh asked for while one runs (the timer,
   // a command) waits for it and then runs once more.
+  //
+  // agentctl's version is checked until it answers: a JSON schema this
+  // extension can't read is an error, missing features a warning naming
+  // what won't work. Each problem is shown once, not on every refresh.
   let versionChecked = false;
+  let versionProblem = "";
+  const checkVersion = async (): Promise<void> => {
+    let v;
+    try {
+      v = await client().version();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg !== versionProblem) {
+        versionProblem = msg;
+        report(e);
+      }
+      return;
+    }
+    versionChecked = true;
+    versionProblem = "";
+    const outdated = outdatedMessage(v);
+    if (outdated) {
+      output.appendLine(outdated);
+      void vscode.window.showWarningMessage(displaySafe(outdated, 600), "How to Update").then((pick) => {
+        if (pick) {
+          void vscode.commands.executeCommand("agentctl.setup");
+        }
+      });
+    }
+  };
   let running: Promise<void> | undefined;
   let again = false;
   const refreshOnce = async (): Promise<void> => {
     if (!versionChecked) {
-      try {
-        await client().version();
-        versionChecked = true;
-      } catch (e) {
-        report(e);
-      }
+      await checkVersion();
     }
     await sandboxes.reload();
     await changes.reload();
@@ -132,6 +156,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("agentctl")) {
         versionChecked = false;
+        versionProblem = "";
         schedule();
         void refresh();
       }

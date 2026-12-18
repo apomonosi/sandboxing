@@ -62,7 +62,7 @@ export class AgentTerminals implements vscode.Disposable {
     }
     const s = readSettings();
     const command = s.agentCommands[agent];
-    const notifyFile = s.agentAlerts !== "off" && (await client.supportsNotifyFile()) ? await this.notifyFile(key) : undefined;
+    const notifyFile = s.agentAlerts !== "off" && (await client.hasFeature("exec-notify-file")) ? await this.notifyFile(key) : undefined;
     const t = vscode.window.createTerminal({
       name: `${agent}: ${displaySafe(task.name, 30)} (${displaySafe(listing.sandbox, 30)})`,
       shellPath: client.bin,

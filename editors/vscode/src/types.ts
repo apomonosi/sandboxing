@@ -5,6 +5,10 @@
 export interface VersionInfo {
   version: string;
   jsonSchema: number;
+  /** The git commit it was built from, when go build recorded one. */
+  commit?: string;
+  /** What it can do that agentctl couldn't always; empty from one older than the list. */
+  features: string[];
 }
 
 export interface Mount {
@@ -256,7 +260,12 @@ function mode(v: string, what: string): Mode {
 
 export function parseVersion(v: unknown): VersionInfo {
   const o = obj(v, "version");
-  return { version: str(o, "version", "version"), jsonSchema: num(o, "jsonSchema", "version") };
+  return {
+    version: str(o, "version", "version"),
+    jsonSchema: num(o, "jsonSchema", "version"),
+    commit: optStr(o, "commit", "version"),
+    features: arr(o, "features", "version", strItem),
+  };
 }
 
 export function parseInstance(v: unknown, what = "instance"): Instance {

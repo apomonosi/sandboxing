@@ -102,6 +102,12 @@ changes meaning or is removed; new fields don't change it. The VS Code
 extension refuses to work with an agentctl whose `jsonSchema` it doesn't
 know.
 
+The JSON also lists `features`: what this agentctl can do that older ones
+couldn't (`network`, `files`, `files-home`, `exec-notify-file`, ...), and
+`commit`, the git commit it was built from. The VS Code extension checks
+`features` when it starts and names what won't work with an older
+agentctl.
+
 ## Network
 
 ### `agentctl network show <name>` / `network allow <name> [<entry>...]` / `network revoke <name> [<entry>...]`

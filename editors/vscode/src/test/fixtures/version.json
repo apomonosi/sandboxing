@@ -1,4 +1,14 @@
 {
   "version": "dev",
-  "jsonSchema": 1
+  "jsonSchema": 1,
+  "features": [
+    "network",
+    "allow-lan-host",
+    "image-suggest",
+    "secrets",
+    "models-sync",
+    "files",
+    "files-home",
+    "exec-notify-file"
+  ]
 }

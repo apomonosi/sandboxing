@@ -231,7 +231,11 @@ npm ci && npx @vscode/vsce package
 code --install-extension agentctl-*.vsix
 ```
 
-It needs an `agentctl` with JSON schema 1 (`agentctl version --output json`).
+It needs an `agentctl` with JSON schema 1 (`agentctl version --output json`),
+built from the same commit as the extension or later. When it starts, the
+extension asks agentctl which features it has; if agentctl is older, a
+warning names what won't work (for instance sending review notes) until
+you update it and reload the window.
 Set `agentctl.path` in your **user** settings if `agentctl` isn't on `PATH`.
 
 ## Settings

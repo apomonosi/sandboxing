@@ -38,6 +38,38 @@ import {
 /** The agentctl --output json schema this extension reads. */
 export const SUPPORTED_JSON_SCHEMA = 1;
 
+/**
+ * The features of `agentctl version` this extension uses, with what
+ * stops working without each. An agentctl that lacks one is older than
+ * the extension.
+ */
+export const REQUIRED_FEATURES: Readonly<Record<string, string>> = {
+  network: "Edit Network Access",
+  "allow-lan-host": "LAN servers by name",
+  "image-suggest": "the image list in New Sandbox",
+  secrets: "Set Secret and the secrets a profile asks for",
+  "models-sync": "Refresh Models",
+  files: "the Sandbox Files view",
+  "files-home": "sending review notes to the agent",
+  "exec-notify-file": "alerts when an agent needs you",
+};
+
+/** The features this extension uses that v lacks. */
+export function missingFeatures(v: VersionInfo): string[] {
+  return Object.keys(REQUIRED_FEATURES).filter((f) => !v.features.includes(f));
+}
+
+/** What to tell you when agentctl lacks features, or undefined if it has them all. */
+export function outdatedMessage(v: VersionInfo): string | undefined {
+  const missing = missingFeatures(v);
+  if (missing.length === 0) {
+    return undefined;
+  }
+  const build = v.commit ? `${v.version}, commit ${v.commit}` : v.version;
+  const lost = missing.map((f) => REQUIRED_FEATURES[f]).join("; ");
+  return `agentctl (${build}) is older than this extension, so these won't work: ${lost}. Update agentctl, then reload the window.`;
+}
+
 export interface AgentctlOptions {
   /** The binary: a name on PATH or an absolute path. */
   bin: string;
@@ -405,15 +437,13 @@ export class Agentctl {
     return this.argv(["exec", "--tty", `--workdir=${worktree}`, ...notify, name, "--", ...loginShell, ...command]);
   }
 
-  private notifySupport?: Promise<boolean>;
-
-  /** Whether this agentctl has exec --notify-file: an older one would refuse the flag. */
-  supportsNotifyFile(): Promise<boolean> {
-    this.notifySupport ??= this.run(["exec", "--help"]).then(
-      (r) => r.stdout.includes("--notify-file"),
-      () => false,
-    );
-    return this.notifySupport;
+  /** Whether this agentctl announces a feature; false if it can't be asked. */
+  async hasFeature(feature: string): Promise<boolean> {
+    try {
+      return (await this.json(["version"], parseVersion)).features.includes(feature);
+    } catch {
+      return false;
+    }
   }
 
   shellArgs(name: string): string[] {
