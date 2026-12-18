@@ -126,15 +126,79 @@ write_nopasswd_sudoers() {
     chmod 0440 "/etc/sudoers.d/agentctl-$USERNAME"
 }
 
-# Idempotent: re-running this after the user already exists just reports
-# the existing UID (this is what makes the retry-on-next-start path safe
-# to call repeatedly). It still runs populate_skel, so an account created
-# by an older agentctl build — or on an image whose adduser skipped skel —
-# is repaired rather than left broken forever.
-if id "$USERNAME" >/dev/null 2>&1; then
+# ensure_sudo installs sudo when the image lacks it and grants the user
+# passwordless sudo. Agent installers rely on `sudo -n` (Node, ripgrep and
+# fd for pi), so an account without it is incomplete, not merely
+# unprivileged.
+ensure_sudo() {
+    if ! command -v sudo >/dev/null 2>&1; then
+        if command -v apt-get >/dev/null 2>&1; then
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq sudo
+        elif command -v apk >/dev/null 2>&1; then
+            apk add --no-cache sudo
+        fi
+    fi
+    write_nopasswd_sudoers
+}
+
+# home_of prints the user's home directory as passwd records it, falling
+# back to /home/<user>.
+home_of() {
+    h=$(getent passwd "$USERNAME" 2>/dev/null | cut -d: -f6 || true)
+    [ -n "$h" ] || h="/home/$USERNAME"
+    echo "$h"
+}
+
+# ensure_home creates the user's home directory when it is missing.
+# `useradd -m` / `adduser -D` normally create it, but an account can still
+# exist without one: a bootstrap interrupted after the account was written,
+# an account an earlier agentctl build or the image itself made, or a home
+# removed since. Every non-root `agentctl exec` runs with --cwd set to the
+# home, and Incus answers a missing cwd with "Error: Command not found" and
+# exit 127 before the command even starts, so this must not be left to
+# chance. An existing home is left as it is; populate_skel fixes its owner.
+ensure_home() {
+    home=$(home_of)
+    [ -d "$home" ] && return 0
+    mkdir -p "$home"
+    if getent group "$USERNAME" >/dev/null 2>&1; then
+        chown "$USERNAME:$USERNAME" "$home"
+    else
+        chown "$USERNAME" "$home"
+    fi
+    chmod 0700 "$home"
+}
+
+# finish brings an account, new or existing, to the state agentctl relies
+# on, checks the home directory really is there and the user's, and reports
+# the uid. Fails rather than report a uid for an account agentctl would
+# then fail to use.
+finish() {
+    ensure_home
+    ensure_sudo
     populate_skel
+    home=$(home_of)
+    if [ ! -d "$home" ]; then
+        echo "agentctl: home directory $home of $USERNAME does not exist after bootstrap" >&2
+        exit 1
+    fi
+    owner=$(ls -dn "$home" | awk '{ print $3 }')
+    if [ "$owner" != "$(id -u "$USERNAME")" ]; then
+        echo "agentctl: home directory $home is owned by uid $owner, not by $USERNAME" >&2
+        exit 1
+    fi
     echo "AGENTCTL_UID=$(id -u "$USERNAME")"
     exit 0
+}
+
+# Idempotent: re-running this after the user already exists repairs the
+# account rather than creating it again (this is what makes the
+# retry-on-next-start path safe to call repeatedly). An account created by
+# an older agentctl build, by a bootstrap that stopped halfway, or on an
+# image whose adduser skipped skel gets its missing home, sudo rule and
+# dotfiles instead of being reported as ready while it is broken.
+if id "$USERNAME" >/dev/null 2>&1; then
+    finish
 fi
 
 # Prefer WANT_UID (the host user's, else 1500). If the image's own account
@@ -173,10 +237,6 @@ if command -v useradd >/dev/null 2>&1; then
     else
         useradd -m -s /bin/bash "$USERNAME"
     fi
-    if ! command -v sudo >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
-        apt-get update -qq && apt-get install -y -qq sudo
-    fi
-    write_nopasswd_sudoers
 elif command -v adduser >/dev/null 2>&1; then
     if [ -n "$GROUP_ARG" ] && command -v addgroup >/dev/null 2>&1; then
         addgroup -g "$GROUP_ARG" "$USERNAME"
@@ -186,15 +246,9 @@ elif command -v adduser >/dev/null 2>&1; then
     else
         adduser -D -s /bin/sh "$USERNAME"
     fi
-    if ! command -v sudo >/dev/null 2>&1 && command -v apk >/dev/null 2>&1; then
-        apk add --no-cache sudo
-    fi
-    write_nopasswd_sudoers
 else
     echo "agentctl: neither useradd nor adduser found on this image; cannot provision a non-root user" >&2
     exit 1
 fi
 
-populate_skel
-
-echo "AGENTCTL_UID=$(id -u "$USERNAME")"
+finish
