@@ -8,6 +8,7 @@ package lima
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -230,14 +231,22 @@ func (p *Provider) Exec(ctx context.Context, name string, opts provider.ExecOpti
 	if err := p.waitForReady(ctx, name, opts.Stderr); err != nil {
 		return -1, err
 	}
-	return p.runner.RunStream(ctx, binary, buildExecArgs(name, opts.Command, opts.Root), opts.Stdin, opts.Stdout, opts.Stderr)
+	if err := checkTTY(opts.TTY, opts.Stdout); err != nil {
+		return -1, err
+	}
+	return p.runner.RunStream(ctx, binary, withWorkdir(buildExecArgs(name, opts.Command, opts.Root), opts.Workdir), opts.Stdin, opts.Stdout, opts.Stderr)
 }
 
 func (p *Provider) Shell(ctx context.Context, name string, opts provider.ShellOptions) error {
+	if opts.Root && opts.Workdir != "" {
+		// The root shell is `sudo -i`, a login shell that always starts
+		// in root's home, whatever directory limactl changed to first.
+		return fmt.Errorf("lima: shell --root can't start in --workdir: the root shell is a login shell (sudo -i) and starts in /root; run `cd %s` in it instead", opts.Workdir)
+	}
 	if err := p.waitForReady(ctx, name, opts.Stderr); err != nil {
 		return err
 	}
-	_, err := p.runner.RunStream(ctx, binary, buildShellArgs(name, opts.Root), opts.Stdin, opts.Stdout, opts.Stderr)
+	_, err := p.runner.RunStream(ctx, binary, withWorkdir(buildShellArgs(name, opts.Root), opts.Workdir), opts.Stdin, opts.Stdout, opts.Stderr)
 	return err
 }
 
@@ -315,7 +324,7 @@ func (p *Provider) ApplyNetworkPolicy(ctx context.Context, name string, policy p
 		if !p.confine {
 			return nil // nothing is enforced here to begin with
 		}
-		if err := updateInstanceState(name, func(st *instanceState) { st.Unrestricted = true }); err != nil {
+		if err := updateInstanceState(name, func(st *instanceState) { st.Unrestricted = true; st.NetworkPolicy = "" }); err != nil {
 			return err
 		}
 		if paths, err := egressPathsFor(name); err == nil {
@@ -341,7 +350,37 @@ func (p *Provider) ApplyNetworkPolicy(ctx context.Context, name string, policy p
 	if err != nil {
 		return err
 	}
-	return egress.WritePolicy(paths.Policy, toEgressPolicy(policy))
+	if err := egress.WritePolicy(paths.Policy, toEgressPolicy(policy)); err != nil {
+		return err
+	}
+	if err := p.restartStaleProxy(ctx, name, paths); err != nil {
+		return err
+	}
+	data, err := json.Marshal(policy)
+	if err != nil {
+		return err
+	}
+	return updateInstanceState(name, func(st *instanceState) { st.NetworkPolicy = string(data) })
+}
+
+// AppliedNetworkPolicy reads back the policy ApplyNetworkPolicy recorded.
+// The egress proxy re-reads its policy file whenever it changes, so a new
+// policy applied to a running instance takes effect from its next
+// connection.
+func (p *Provider) AppliedNetworkPolicy(ctx context.Context, name string) (provider.NetworkPolicy, bool, error) {
+	s, err := loadState()
+	if err != nil {
+		return provider.NetworkPolicy{}, false, err
+	}
+	st := s.Instances[name]
+	if st.Unrestricted || st.NetworkPolicy == "" {
+		return provider.NetworkPolicy{}, false, nil
+	}
+	var policy provider.NetworkPolicy
+	if err := json.Unmarshal([]byte(st.NetworkPolicy), &policy); err != nil {
+		return provider.NetworkPolicy{}, false, fmt.Errorf("reading the recorded network policy: %w", err)
+	}
+	return policy, true, nil
 }
 
 // ApplyMountPolicy rewrites the instance's mount set via `limactl edit`,
@@ -387,4 +426,24 @@ func (p *Provider) PendingAgentInstall(ctx context.Context, name string) (string
 
 func (p *Provider) err(f provider.Feature) error {
 	return provider.StatusError(p.capabilities.Get(f))
+}
+
+// AvailableImages lists the templates the installed Lima ships, as
+// template:// references. `limactl create --list-templates` is used
+// rather than `limactl template ls`, which older Limas don't have.
+func (p *Provider) AvailableImages(ctx context.Context) ([]string, error) {
+	stdout, _, err := p.run(ctx, "create", "--list-templates")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, line := range strings.Split(string(stdout), "\n") {
+		name := strings.TrimSpace(line)
+		// Only plain names: anything else is a message, not a template.
+		if name == "" || strings.ContainsAny(name, " \t/:") {
+			continue
+		}
+		out = append(out, "template://"+name)
+	}
+	return out, nil
 }

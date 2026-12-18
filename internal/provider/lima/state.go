@@ -43,6 +43,9 @@ type instanceState struct {
 	// boots without the network sandbox and egress proxy. Only an explicit
 	// true here does that — a missing or unreadable entry means confined.
 	Unrestricted bool `yaml:"unrestricted,omitempty"`
+	// NetworkPolicy is the policy ApplyNetworkPolicy last applied, as JSON
+	// (see AppliedNetworkPolicy), for `agentctl network` to change.
+	NetworkPolicy string `yaml:"networkPolicy,omitempty"`
 }
 
 // stateFile is the on-disk shape of lima-state.yaml.

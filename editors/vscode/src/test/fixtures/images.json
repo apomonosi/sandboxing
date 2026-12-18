@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "provider": "lima",
+  "images": [
+    {
+      "ref": "template://ubuntu-lts",
+      "label": "Ubuntu LTS",
+      "description": "the latest Ubuntu LTS; Lima's usual choice",
+      "recommended": true,
+      "source": "agentctl"
+    },
+    {
+      "ref": "template://debian-12",
+      "label": "Debian 12",
+      "source": "agentctl"
+    },
+    {
+      "ref": "template://fedora",
+      "label": "Fedora",
+      "description": "the latest release",
+      "source": "agentctl"
+    },
+    {
+      "ref": "template://opensuse-leap",
+      "label": "opensuse-leap",
+      "source": "lima"
+    }
+  ]
+}

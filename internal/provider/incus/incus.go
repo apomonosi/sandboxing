@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -259,9 +260,15 @@ func parseTaggedLine(stdout, prefix string) string {
 // Incus's own per-instance config (userConfigKey) so Exec/Shell can look
 // it up later without agentctl keeping any state of its own. Safe to call
 // on an already-provisioned instance — the script is idempotent.
+//
+// The user gets the host user's uid when it can (see hostUID): Incus
+// shares host folders into the VM with their host owners unchanged, so
+// that is what lets the sandbox user into a folder agentctl created for
+// it, and lets git accept the review project as its own.
 func (p *Provider) provisionDefaultUser(ctx context.Context, name, username string) error {
 	var stdout, stderr bytes.Buffer
-	exitCode, err := p.runner.RunStream(ctx, binary, buildExecArgs(name, bootstrapUserCommand(username), nil),
+	want := hostUID()
+	exitCode, err := p.runner.RunStream(ctx, binary, buildExecArgs(name, bootstrapUserCommand(username, want), nil),
 		strings.NewReader(bootstrapUserScript), &stdout, &stderr)
 	if err != nil {
 		return fmt.Errorf("running user bootstrap script: %w", err)
@@ -273,11 +280,30 @@ func (p *Provider) provisionDefaultUser(ctx context.Context, name, username stri
 	if err != nil {
 		return err
 	}
+	if note := parseTaggedLine(stdout.String(), "AGENTCTL_NOTE="); note != "" {
+		fmt.Fprintf(os.Stderr, "agentctl: incus: %s\n", note)
+	}
+	if want != "" && uid != want {
+		fmt.Fprintf(os.Stderr, "agentctl: incus: warning: the sandbox user %s has uid %s, not your uid %s (the image's account with that uid couldn't be moved): "+
+			"a host folder that only you may open, such as a workspace agentctl created, is closed to it\n", username, uid, want)
+	}
 	home := "/home/" + username
 	if _, _, err := p.run(ctx, buildSetUserConfigArgs(name, username, uid, home)...); err != nil {
 		return fmt.Errorf("recording provisioned user: %w", err)
 	}
 	return nil
+}
+
+// hostUID is the uid of the user running agentctl, for the sandbox user
+// to share, when it is a regular user's: not root or a system account,
+// not nobody, and not on Windows (where os.Getuid is -1). The bootstrap
+// script checks the same range.
+func hostUID() string {
+	uid := os.Getuid()
+	if uid < 1000 || uid >= 60000 {
+		return ""
+	}
+	return strconv.Itoa(uid)
 }
 
 func parseBootstrapUID(stdout string) (string, error) {
@@ -322,8 +348,14 @@ func (p *Provider) Stop(ctx context.Context, name string, opts provider.StopOpti
 }
 
 func (p *Provider) Delete(ctx context.Context, name string, force bool) error {
-	_, _, err := p.run(ctx, buildDeleteArgs(name, force)...)
-	return err
+	if _, _, err := p.run(ctx, buildDeleteArgs(name, force)...); err != nil {
+		return err
+	}
+	// The instance's ACLs outlive it otherwise. Best effort: either may
+	// not exist.
+	_, _, _ = p.run(ctx, buildACLDeleteArgs(name)...)
+	_, _, _ = p.run(ctx, buildACLDeleteNamedArgs(altACLName(name))...)
+	return nil
 }
 
 func (p *Provider) List(ctx context.Context) ([]provider.Instance, error) {
@@ -409,7 +441,7 @@ func (p *Provider) Exec(ctx context.Context, name string, opts provider.ExecOpti
 	if err != nil {
 		return -1, fmt.Errorf("resolving default user: %w", err)
 	}
-	return p.runner.RunStream(ctx, binary, buildExecArgs(name, opts.Command, u), opts.Stdin, opts.Stdout, opts.Stderr)
+	return p.runner.RunStream(ctx, binary, withExecOptions(buildExecArgs(name, opts.Command, u), opts.Workdir, opts.TTY), opts.Stdin, opts.Stdout, opts.Stderr)
 }
 
 func (p *Provider) Shell(ctx context.Context, name string, opts provider.ShellOptions) error {
@@ -420,7 +452,7 @@ func (p *Provider) Shell(ctx context.Context, name string, opts provider.ShellOp
 	if err != nil {
 		return fmt.Errorf("resolving default user: %w", err)
 	}
-	_, err = p.runner.RunStream(ctx, binary, buildShellArgs(name, u), opts.Stdin, opts.Stdout, opts.Stderr)
+	_, err = p.runner.RunStream(ctx, binary, withExecOptions(buildShellArgs(name, u), opts.Workdir, provider.TTYAuto), opts.Stdin, opts.Stdout, opts.Stderr)
 	return err
 }
 
@@ -512,21 +544,96 @@ func (p *Provider) SnapshotDelete(ctx context.Context, name, snapshotName string
 // ApplyNetworkPolicy resolves domain-based allow rules to IP addresses
 // (a best-effort snapshot, not dynamic DNS-aware filtering — see the
 // doc comment on networkACLCommands) and applies the resulting Incus
-// network ACL, replacing any previous one for this instance.
+// network ACL, replacing any previous one for this instance, then
+// records the policy on the instance (networkPolicyConfigKey).
+//
+// The first apply creates the ACL and attaches it. A later one, to an
+// instance whose NIC already carries agentctl's ACL, builds the new ACL
+// under the other of the instance's two ACL names, points the NIC at it,
+// and only then deletes the old one: at no point does the instance run
+// with no ACL or a partly built one.
 func (p *Provider) ApplyNetworkPolicy(ctx context.Context, name string, policy provider.NetworkPolicy) error {
 	resolved := resolveAllowRules(policy.Allow)
 	for _, line := range denyLANDrops(policy, resolved) {
 		fmt.Fprintln(os.Stderr, "agentctl: incus: "+line)
 	}
-	// Best-effort cleanup of a previous ACL from an earlier apply; ignore
-	// errors since it may not exist yet.
-	_, _, _ = p.run(ctx, buildACLDeleteArgs(name)...)
-	for _, args := range networkACLCommands(name, policy, resolved) {
-		if _, _, err := p.run(ctx, args...); err != nil {
-			return err
+	current, err := p.attachedACL(ctx, name)
+	if err != nil {
+		return err
+	}
+	if current == "" {
+		// Best-effort cleanup of a stale ACL from an earlier instance of
+		// the same name; ignore errors since it may not exist.
+		_, _, _ = p.run(ctx, buildACLDeleteArgs(name)...)
+		for _, args := range networkACLCommands(name, policy, resolved) {
+			if _, _, err := p.run(ctx, args...); err != nil {
+				return err
+			}
+		}
+	} else {
+		next := aclName(name)
+		if current == next {
+			next = altACLName(name)
+		}
+		_, _, _ = p.run(ctx, buildACLDeleteNamedArgs(next)...)
+		for _, args := range aclRuleCommands(next, policy, resolved) {
+			if _, _, err := p.run(ctx, args...); err != nil {
+				_, _, _ = p.run(ctx, buildACLDeleteNamedArgs(next)...)
+				return fmt.Errorf("building the new ACL (the old one is still in force): %w", err)
+			}
+		}
+		if _, _, err := p.run(ctx, buildSetNICACLArgs(name, next)...); err != nil {
+			_, _, _ = p.run(ctx, buildACLDeleteNamedArgs(next)...)
+			return fmt.Errorf("switching the instance to the new ACL (the old one is still in force): %w", err)
+		}
+		if _, _, err := p.run(ctx, buildACLDeleteNamedArgs(current)...); err != nil {
+			fmt.Fprintf(os.Stderr, "agentctl: incus: the new ACL is in force, but the old one (%s) couldn't be deleted: %v\n", current, err)
 		}
 	}
+	data, err := json.Marshal(policy)
+	if err != nil {
+		return err
+	}
+	if _, _, err := p.run(ctx, buildSetConfigArgs(name, networkPolicyConfigKey, string(data))...); err != nil {
+		return fmt.Errorf("recording the applied network policy: %w", err)
+	}
 	return nil
+}
+
+// attachedACL returns the agentctl ACL on the instance's NIC, or "" if
+// the NIC has none (a first apply: until then eth0 is the profile's
+// device, which has no security.acls). ACLs agentctl didn't put there
+// are an error rather than something to replace.
+func (p *Provider) attachedACL(ctx context.Context, name string) (string, error) {
+	stdout, _, err := p.run(ctx, buildGetNICACLArgs(name)...)
+	if err != nil {
+		return "", nil
+	}
+	v := strings.TrimSpace(string(stdout))
+	switch v {
+	case "":
+		return "", nil
+	case aclName(name), altACLName(name):
+		return v, nil
+	}
+	return "", fmt.Errorf("instance %s's eth0 has ACLs agentctl didn't set (security.acls=%s); not replacing them", name, v)
+}
+
+// AppliedNetworkPolicy reads back the policy ApplyNetworkPolicy recorded.
+func (p *Provider) AppliedNetworkPolicy(ctx context.Context, name string) (provider.NetworkPolicy, bool, error) {
+	stdout, _, err := p.run(ctx, buildGetConfigArgs(name, networkPolicyConfigKey)...)
+	if err != nil {
+		return provider.NetworkPolicy{}, false, err
+	}
+	v := strings.TrimSpace(string(stdout))
+	if v == "" {
+		return provider.NetworkPolicy{}, false, nil
+	}
+	var policy provider.NetworkPolicy
+	if err := json.Unmarshal([]byte(v), &policy); err != nil {
+		return provider.NetworkPolicy{}, false, fmt.Errorf("reading the recorded network policy: %w", err)
+	}
+	return policy, true, nil
 }
 
 // resolveAllowRules resolves each AllowRule's domain to its current IPs

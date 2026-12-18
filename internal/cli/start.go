@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/apomonosi/sandboxing/internal/profile"
@@ -55,6 +57,9 @@ on every start.`,
 				if err := gateMounts(w, providerName, p, resolved, fp); err != nil {
 					return err
 				}
+				if err := checkReviewMount(cmd.Context(), name, resolved); err != nil {
+					return err
+				}
 				// Applying the mount set is a real mutation, so it is
 				// skipped under --preview along with the start itself.
 				if !previewRequested(cmd) {
@@ -72,11 +77,26 @@ on every start.`,
 			if err := p.Start(cmd.Context(), name); err != nil {
 				return err
 			}
-			if inst, err := p.Status(cmd.Context(), name); err == nil {
+			inst, statusErr := p.Status(cmd.Context(), name)
+			if statusErr == nil {
 				renderMounts(w, inst.Mounts, jsonOutput(cmd))
+				renderGitWarnings(w, cmd.ErrOrStderr(), inst.Mounts, jsonOutput(cmd))
 				renderConfinement(w, inst.Confinement, jsonOutput(cmd))
 			}
-			return retryPendingAgentInstall(cmd.Context(), w, p, name)
+			if err := retryPendingAgentInstall(cmd.Context(), w, p, name); err != nil {
+				return err
+			}
+			if err := ensureGuestFiles(cmd.Context(), reviewOut(cmd), p, name); err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "agentctl: warning: %v\n", err)
+			}
+			ensurePiPackages(cmd.Context(), reviewOut(cmd), p, name)
+			if statusErr == nil {
+				if err := ensureReview(cmd.Context(), reviewOut(cmd), p, name, inst.Mounts); err != nil {
+					return err
+				}
+				ensureGuide(cmd.Context(), cmd.ErrOrStderr(), p, name, inst.Mounts)
+			}
+			return nil
 		},
 	}
 
@@ -98,11 +118,7 @@ on every start.`,
 // after the instance was created takes effect at the next boot rather than
 // being frozen at create time.
 func resolveStartMounts(cmd *cobra.Command, name string, profiles []string, flags mountFlags, preview bool) ([]provider.Mount, error) {
-	if len(profiles) == 0 {
-		if def := configFromContext(cmd.Context()).DefaultProfile; def != "" {
-			profiles = []string{def}
-		}
-	}
+	profiles = profilesOrDefault(cmd, profiles)
 	policy, err := spec.ResolvePolicy(profiles, profileDirFlag(cmd), profile.Policy{})
 	if err != nil {
 		return nil, err

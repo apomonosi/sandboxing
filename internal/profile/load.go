@@ -64,14 +64,26 @@ func SearchPaths(profileDir string) []string {
 // LoadNamed resolves "name" against SearchPaths(profileDir) in order, then
 // falls back to the embedded built-in profiles (Builtin).
 func LoadNamed(name, profileDir string) (*Profile, error) {
-	for _, dir := range SearchPaths(profileDir) {
-		candidate := filepath.Join(dir, name+".yaml")
-		if _, err := os.Stat(candidate); err == nil {
-			return LoadFile(candidate)
-		}
+	if path, ok := findProfileFile(name, profileDir); ok {
+		return LoadFile(path)
 	}
 	if data, ok := builtinProfiles[name]; ok {
 		return LoadBytes(data)
 	}
+	if a, ok := builtinAliases[name]; ok {
+		return LoadBytes(builtinProfiles[a.target])
+	}
 	return nil, fmt.Errorf("profile %q not found (searched %v, and built-ins)", name, SearchPaths(profileDir))
+}
+
+// findProfileFile returns the first "<name>.yaml" in profileDir's search
+// paths.
+func findProfileFile(name, profileDir string) (string, bool) {
+	for _, dir := range SearchPaths(profileDir) {
+		candidate := filepath.Join(dir, name+".yaml")
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate, true
+		}
+	}
+	return "", false
 }

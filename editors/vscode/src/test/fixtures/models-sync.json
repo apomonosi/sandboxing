@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "sandbox": "op",
+  "providers": [
+    {
+      "id": "corp",
+      "baseUrl": "http://127.0.0.1:PORT/v1",
+      "discover": "litellm",
+      "discovered": true,
+      "models": [
+        "small",
+        "big"
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": ".pi/agent/models.json",
+      "harness": "pi",
+      "written": true
+    },
+    {
+      "path": ".config/opencode/opencode.json",
+      "harness": "opencode",
+      "written": true
+    },
+    {
+      "path": ".agentctl/models.json",
+      "written": true
+    }
+  ]
+}

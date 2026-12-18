@@ -1,6 +1,7 @@
 package lima
 
 import (
+	"bytes"
 	"reflect"
 	"strings"
 	"testing"
@@ -278,5 +279,32 @@ func TestBuildShellArgs_NonRoot(t *testing.T) {
 	want := []string{"shell", "demo"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("buildShellArgs(non-root) = %v, want %v", got, want)
+	}
+}
+
+func TestWithWorkdir(t *testing.T) {
+	got := withWorkdir(buildExecArgs("demo", []string{"ls"}, true), "/src")
+	want := []string{"shell", "--workdir", "/src", "demo", "--", "sudo", "-n", "ls"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("withWorkdir() = %v, want %v", got, want)
+	}
+	plain := buildShellArgs("demo", false)
+	if got := withWorkdir(plain, ""); !reflect.DeepEqual(got, plain) {
+		t.Errorf("withWorkdir(\"\") = %v, want %v", got, plain)
+	}
+}
+
+// limactl has no TTY flag, so a mode it can't honour is refused rather
+// than silently ignored. A bytes.Buffer is never a terminal.
+func TestCheckTTY(t *testing.T) {
+	var buf bytes.Buffer
+	if err := checkTTY(provider.TTYForce, &buf); err == nil {
+		t.Error("checkTTY(force, buffer) = nil, want an error")
+	}
+	if err := checkTTY(provider.TTYDisable, &buf); err != nil {
+		t.Errorf("checkTTY(disable, buffer) = %v, want nil", err)
+	}
+	if err := checkTTY(provider.TTYAuto, &buf); err != nil {
+		t.Errorf("checkTTY(auto, buffer) = %v, want nil", err)
 	}
 }

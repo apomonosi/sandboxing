@@ -14,7 +14,7 @@ func newImageCmd() *cobra.Command {
 		Use:   "image",
 		Short: "Manage sandbox images",
 	}
-	cmd.AddCommand(newImagePullCmd(), newImageBuildCmd())
+	cmd.AddCommand(newImagePullCmd(), newImageBuildCmd(), newImageSuggestCmd())
 	return cmd
 }
 

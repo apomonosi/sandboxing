@@ -32,6 +32,18 @@ independently capability-gated concern (`ApplyNetworkPolicy` is its own
   both backends — not just allowlisted hosts on it, so it should be a
   deliberate, reviewed decision — see
   [Distributing Profiles Org-Wide](distributing-profiles.md).
+- **Two narrow LAN exceptions, both with ports.** Under deny-LAN, a rule
+  that is a private IP address with its ports opens that address on those
+  ports. A rule marked `lan: true` (`--allow-lan-host`) that is an exact
+  hostname with its ports opens whatever private address the name
+  resolves to, on those ports. The second trusts the name's DNS: whoever
+  controls the record chooses which LAN host is reached, on those ports.
+  It is therefore opt-in per rule. A plain hostname rule never reaches the
+  LAN, so a poisoned or rebound public name (a preset's `pypi.org`, say)
+  still can't. Neither exception covers wildcards, rules without ports,
+  link-local addresses (cloud metadata) or loopback. A profile can carry
+  `lan: true` rules, so review profiles for them as you would for
+  `denyLAN: false`.
 - **Internet egress is default-deny with an explicit allowlist.** A sandbox
   can only reach domains listed in `--allow`/a profile's `allow` entries
   (or added by an allow preset, an allow file, or `--agent`);
@@ -40,7 +52,8 @@ independently capability-gated concern (`ApplyNetworkPolicy` is its own
   - *Incus*: its ACLs (like any IP-based mechanism) can only match resolved
     IP addresses, not domain names. `agentctl` resolves each allowed domain
     at policy-apply time; if the target rotates IPs (common behind a CDN),
-    the rule goes stale until the policy is re-applied, and anything else
+    the rule goes stale until the policy is re-applied (`agentctl network
+    allow` with any change re-resolves them all), and anything else
     served from an allowlisted IP is reachable too.
   - *Lima*: egress goes through a per-instance filtering proxy (see
     [Lima's network enforcement](#lima-network-enforcement-host-side-without-an-acl-object)),
@@ -48,6 +61,15 @@ independently capability-gated concern (`ApplyNetworkPolicy` is its own
     connection time — no staleness, and `*.example.com` really covers every
     subdomain. The flip side: only clients that use the proxy get out at
     all.
+- **The allowlist can change after create, from the host only.**
+  `agentctl network allow|revoke` (see the
+  [CLI reference](../user/cli-reference.md#network)) widens or narrows a
+  sandbox's allowlist while it runs. It's a host command: nothing in the
+  guest can call it, and it can add nothing `create --allow` couldn't. On
+  Incus that also re-resolves every allowed domain, which is the way to
+  refresh a rule gone stale. Note that, as for `create`, no profile setting
+  limits what a user may allow: a profile sets the starting allowlist, not
+  a ceiling.
 - **DNS is the one egress outside the allowlist, and it differs by
   backend.** On Incus, DNS to any server on port 53 is allowed by default
   (narrowable or removable with a profile's `network.dns`). On Lima, the
@@ -126,6 +148,36 @@ rather than assumed. Second, mounts are **sticky** across boots, so a bare
 `agentctl start` re-exposes whatever was last applied; that is why `start` and
 `status` always print the active mount set.
 
+### Writable mounts and host tools
+
+A writable mount doesn't only let the sandbox *change* your files: it lets
+it plant files that your own tools on the host will run, with your
+privileges and outside the VM. The agent doesn't need to attack the VM
+boundary; it waits for you, or a tool acting for you, to use the
+directory. In a project directory that means, among others:
+
+- **git configuration and hooks.** `.git/config` can name commands git
+  runs as a side effect of ordinary use: `core.fsmonitor` on every
+  `git status`, `core.hooksPath` and `.git/hooks/*` on commit and checkout,
+  `filter.*` drivers on checkout, `diff.*.textconv`, `core.pager`,
+  `core.sshCommand`, `!`-aliases and `credential.helper`. Editors run
+  `git status` on their own when a folder is open; VS Code does so in any
+  folder you've marked trusted (CVE-2021-43891 is why it waits for that).
+- **editor and workspace settings.** `.vscode/settings.json` (`git.path`,
+  terminal and interpreter paths), `.vscode/tasks.json` with
+  `runOn: folderOpen`, `*.code-workspace`, `.devcontainer/`.
+- **files people run without reading.** `.envrc` under direnv, `Makefile`,
+  `package.json` scripts, pre-commit configuration, test fixtures.
+
+`agentctl start` and `status` check each writable mount, and each
+directory directly inside it, for git configuration and hooks that run
+commands, and warn about what they find. It's a warning, not a refusal
+(an fsmonitor daemon or a filter driver can be legitimate), and it covers
+git only: nothing can enumerate every file some tool might execute. So
+treat a writable mount as access to your host account, open what comes
+back out of it in an untrusted (restricted mode) editor window, and
+prefer read-only mounts when the agent only needs to read.
+
 ## Non-root by default inside the guest
 
 `shell`/`exec` run as a provisioned non-root user by default, not root — see
@@ -184,6 +236,45 @@ approving one:
   to**, and `profile show` prints a profile's allow file already merged
   in — review those, not just the preset names, when vetting a profile.
 
+## Terminal output
+
+What the sandbox prints reaches your terminal, and terminals don't only
+display text: escape sequences in their output make them do things. The
+one that matters most is `OSC 52`: VS Code's integrated terminal (and
+several others) writes the system clipboard when it sees one and, asked
+for it, types the clipboard's contents back as input, where the sandbox
+reads them. VS Code has no setting that turns this off. Other sequences
+reach terminal integrations (`OSC 633`/`133` shell integration, `OSC 7`
+working directory, `OSC 1337` file transfer), and tmux passes anything
+wrapped in a `DCS` sequence straight to the terminal outside it.
+
+`agentctl shell` and `exec` therefore pass the sandbox's output through a
+filter whenever it goes to a terminal. It keeps colours, cursor movement
+and the other `CSI` sequences full-screen programs need, window titles,
+colour settings and queries, `OSC 8` hyperlinks to `http` and `https`
+URIs, and `OSC 9;4` progress reports. It drops every other `OSC`, and
+every `DCS`, `APC`, `PM` and `SOS` string, in their 7-bit and 8-bit forms.
+For an interactive command agentctl puts a pty of its own between the
+backend and your terminal so that it sees the output before your terminal
+does. Output redirected to a file or pipe is left alone: if you `cat` it
+to a terminal later, that's on you.
+
+Notifications (`OSC 9`, `OSC 99`, `OSC 777`, and `OSC 7501` status
+records) are dropped like the rest, so the sandbox can't post one through
+your terminal. `exec --notify-file`
+passes them on in a form agentctl controls instead: one JSON line each in
+a host file the caller named, with the text cut to 200 characters and
+stripped of control and formatting characters, at most one line a second,
+and nothing more once the file passes 256 KiB. The VS Code extension uses
+it to say an agent is waiting for you. The sandbox chooses the words, not
+what happens: the extension only shows them.
+
+Two things remain. A hyperlink the sandbox prints is a link someone else
+wrote: open it as you'd open one in an email. And a program you run
+*outside* agentctl that prints sandbox output (a CI log viewer, `git log`
+of commits the agent wrote, without `agentctl changes`) isn't covered by
+this filter.
+
 ## Why raw X11 forwarding is excluded
 
 `agentctl view` never forwards X11. An X server has no isolation between
@@ -199,6 +290,47 @@ which would let the sandbox use every key your SSH agent holds without ever
 reading `~/.ssh`. agentctl creates Lima sandboxes with both off, and refuses to
 start one whose effective configuration turns either back on — see
 [Lima setup](providers/lima-setup.md#ssh-agent-and-x11-forwarding).
+
+## Secrets and profile files
+
+A profile can carry configuration into the sandbox (`spec.files`) and name
+secrets the sandbox needs (`spec.secrets`); see
+[Files and secrets](../reference/profile-schema.md#files-and-secrets).
+What was decided, and why:
+
+- **A secret's value is never in a profile**, nor in the repository,
+  agentctl's records, a command line or a log. `agentctl secret set` reads
+  it from stdin and writes it straight into the guest, as
+  `~/.agentctl/secrets/<NAME>`, mode 0600 in a 0700 directory. The VS Code
+  extension pipes it the same way; it stores it on your machine only if you
+  tick "Remember", and then only in the OS keychain (VS Code's
+  SecretStorage).
+- **The agent can read it.** The secret is there so the agent's own
+  configuration can use it, and the agent runs as the same user. File
+  permissions keep other guest users out, not the agent. So give a sandbox
+  a key that is personal, revocable and budgeted, never a shared or
+  long-lived admin credential, and revoke it when the sandbox is deleted.
+  The egress allowlist still decides where the agent can send it.
+- **Profile files land in the guest only.** They're written into the
+  sandbox user's home, as that user, under paths relative to it with no
+  `..`, never under `~/.agentctl` and never on the host. They can't widen
+  what the sandbox reaches; they can change what the agent does, as its
+  configuration, which is why `create --plan` lists each (path, mode,
+  size) and why a shared profile's `files` deserve the review a script
+  would get.
+- Files are written once, at the first start, and an existing file is
+  kept, so agentctl never overwrites what the agent or you changed.
+
+## On-premise sandboxes
+
+A profile can keep a sandbox to on-premise models: `network.denyPresets:
+[cloud-ai]` (and `network.deny`) names hosts no allow entry may reach,
+for the sandbox's lifetime, and `agents.allowed` limits `--agent` to the
+harnesses that use the organisation's own endpoint. Both only narrow on
+merge, so a personal profile can't undo an org profile's. The denial is
+the enforcement: it holds against an agent installed by hand, too. Its
+limits (names, not addresses; what the endpoint itself routes to; tools
+on the host) are listed in [On-Premise Models](../user/on-premise-models.md#what-it-does-not-cover).
 
 ## What's honest about current limitations
 

@@ -85,12 +85,12 @@ example above).
   list the subdomains you need by name if you use Incus or want a profile
   to work on both. agentctl's own presets, agent lists and built-in
   profiles do exactly that, and never use wildcards.
-- **Internal hosts by name mean opening the LAN.** Deny-LAN refuses private
+- **A plain hostname never opens the LAN.** Deny-LAN refuses private
   (RFC1918/link-local) addresses even when an allowlisted hostname resolves
   to them, so a self-hosted GitLab or package mirror reached by name at a
-  `10.x.x.x` address stays unreachable unless you list it by address (next
-  point) or create the instance with `--allow-lan` (or
-  `denyLAN: false`). Know what that opens: `--allow-lan` makes your
+  `10.x.x.x` address stays unreachable unless you list it by address or
+  mark its rule `lan: true` (next two points), or create the instance with
+  `--allow-lan` (or `denyLAN: false`). Know what that opens: `--allow-lan` makes your
   *whole* LAN reachable on any port — every private address, on both
   backends — not just the internal host you had in mind. Internet egress
   stays default-deny either way.
@@ -102,8 +102,29 @@ example above).
   entry, and the rest of the LAN stays refused. Still refused, even when
   listed: link-local addresses (`169.254/16`, `fe80::/10`, where cloud
   metadata services live), loopback, and any hostname that resolves into
-  the LAN. A LAN address without ports is an error at `create`: list the
-  ports you need, or use `--allow-lan` if you really want the whole LAN.
+  the LAN without a `lan: true` rule. A LAN address without ports is an
+  error at `create`: list the ports you need, or use `--allow-lan` if you
+  really want the whole LAN.
+- **One internal host that must be called by name: mark it `lan: true`.**
+  A server behind TLS usually has to be called by its name, because the
+  certificate names it and the server may refuse a connection that gives
+  only its address ("tlsv1 unrecognized name"). Mark that one rule:
+
+  ```yaml
+  allow:
+    - domain: llm.corp.example
+      ports: [443]
+      lan: true
+  ```
+
+  or pass `--allow-lan-host=llm.corp.example:443` (also on `agentctl
+  network allow`). Whatever LAN address the name resolves to is then
+  reachable on those ports only, and the rest of the LAN stays blocked.
+  The rule needs its ports and can't be a wildcard; link-local addresses
+  stay refused. The trade-off: whoever controls that name's DNS record
+  decides which LAN host the sandbox reaches on those ports, so use it for
+  names on DNS you trust. It's opt-in per rule for that reason; a plain
+  hostname rule, such as a preset's `pypi.org:443`, never reaches the LAN.
 
 ## Allowing package sources and git hosts
 
@@ -222,6 +243,18 @@ defaults to the host path; omit the suffix and the mount is read-only. This
 mirrors Lima's own `--mount`, `--mount-only`, `--mount-none` and
 `--mount-writable` flags.
 
+!!! warning "A writable project is a way back onto your host"
+    Anything the sandbox writes into a writable mount, your own tools on
+    the host will later read and run. In a git repository that includes
+    `.git/config` and hooks: a `core.fsmonitor` entry runs a command on the
+    next `git status`, and editors such as VS Code run that for you. Editor
+    settings (`.vscode/`), `.envrc`, build scripts and package scripts work
+    the same way. Mount a project writable only when you mean to give the
+    agent that reach. `agentctl start` and `status` warn when a writable
+    mount's git configuration names a command to run, but that check
+    covers git only. See
+    [Security & Threat Model](../admin/security-model.md#writable-mounts-and-host-tools).
+
 ### One sandbox, many projects
 
 Mounts apply per boot, so a single sandbox can be rebound to a different
@@ -280,7 +313,7 @@ the guest.
   `agentctl view`'s console access is unaffected — it doesn't go through a
   guest user context at all.
 
-## Tools in the guest: `packages:` and the `terminal`/`gui` tiers
+## Tools in the guest: `packages:` and the built-in profiles
 
 Base images are deliberately minimal — `images:ubuntu/24.04` has no `git`,
 no compiler, no editor. A profile's `packages:` list (and the matching
@@ -296,23 +329,34 @@ which package manager it has and maps each one onto that distribution's
 real package, so the same profile works on Ubuntu, Fedora and Alpine.
 `agentctl profile packages` prints the table.
 
-Two built-in profiles bundle sensible sets:
+agentctl has two built-in profiles:
 
 | Profile | What it installs |
 |---|---|
-| `terminal` | `git`, `curl`, `ca-certificates`, `openssh-client`, `ripgrep`, `jq`, `unzip`, `tar`, `less`, `vim`, `procps`, `make`, `gcc`, `python3`, `shellcheck` |
-| `gui` | everything in `terminal`, plus `xorg`, `xinit`, `openbox`, `xterm` |
+| `default` | `git`, `curl`, `ca-certificates`, `openssh-client`, `ripgrep`, `jq`, `unzip`, `tar`, `less`, `vim`, `procps`, `make`, `gcc`, `python3`, `shellcheck` |
+| `gui` | everything in `default`, plus `xorg`, `xinit`, `openbox`, `xterm` |
+
+`default` is what a sandbox gets when no profile is chosen (no
+`--profile`, no spec, no `defaultProfile` setting), so `git`, which review
+mode needs, is there without anyone asking. On a backend that can't
+install packages yet (Lima), the implicit default skips its tools with a
+note and uses the image's own; a profile you choose explicitly, or
+`--package`, is refused there instead.
 
 ```console
-$ agentctl create demo --image=images:fedora/44 --profile=terminal --agent=claude
+$ agentctl create demo --image=images:fedora/44 --agent=claude
 ```
 
-Both carry exactly the same network, resource and mount policy as
-`default` — they differ only in what they install, and neither relaxes
-`denyLAN`. Neither inherits from the other: each is a complete policy you
-can read top to bottom.
+Both allow no hosts of their own: an agent's come with `--agent`, package
+sources' with `--allow-preset`, anything else with `--allow` or your own
+profile. Both block the LAN, and they share resources (2 CPUs, 4GiB,
+20GiB; `gui` has 30GiB of disk) and the per-sandbox workspace mount. A
+profile you choose replaces `default` entirely, packages included, so a
+profile for images that already carry their tools lists none. The
+retired built-ins `terminal` (now `default`) and `strict` still load, as
+`default`, with a note.
 
-Language-specific linters are deliberately absent from `terminal`.
+Language-specific linters are deliberately absent from `default`.
 `shellcheck` is there because shell is the one language every guest already
 runs; `eslint`, `ruff`, `golangci-lint` and friends belong to their own
 ecosystem's package manager, and pinning distro versions of them would be
@@ -346,13 +390,16 @@ third parties.
 
 Flags on `create` always win over a profile's settings, and list-valued
 fields (`allow` — including presets and allow files — `ports`, `mounts`)
-accumulate rather than replace:
+accumulate rather than replace. The one exception: a `--mount` at the same
+guest path as a profile mount replaces it, so `--mount ~/project:/workspace`
+puts your project where the default profile's workspace directory would
+be.
 
 ```console
-$ agentctl create demo --image=… --profile=default --allow-preset=github --port=9000:9000
+$ agentctl create demo --image=… --profile=myorg --allow-preset=github --port=9000:9000
 ```
 
-This applies the `default` profile's full allowlist plus the `github`
+This applies the `myorg` profile's full allowlist plus the `github`
 preset's hosts, and publishes port 9000 in addition to anything the profile
 already defined.
 
@@ -364,7 +411,7 @@ already defined.
 2. `~/.config/agentctl/profiles/<name>.yaml` (personal)
 3. the configured `profileDir` (org-distributed — see
    [Distributing Profiles Org-Wide](../admin/distributing-profiles.md))
-4. embedded built-ins (`default`, `strict`, `terminal`, `gui`)
+4. embedded built-ins (`default`, `gui`)
 
 ## Strict decoding
 

@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "name": "op",
+  "provider": "test",
+  "image": "ubuntu",
+  "profiles": [
+    "onprem"
+  ],
+  "agent": "pi",
+  "mode": "isolated",
+  "network": {
+    "unrestricted": false,
+    "denyLAN": true,
+    "allow": [
+      {
+        "domain": "llm.corp.example",
+        "ports": [
+          443
+        ],
+        "source": "allow"
+      },
+      {
+        "domain": "pi.dev",
+        "ports": [
+          443
+        ],
+        "source": "agent:pi"
+      },
+      {
+        "domain": "registry.npmjs.org",
+        "ports": [
+          443
+        ],
+        "source": "agent:pi"
+      },
+      {
+        "domain": "nodejs.org",
+        "ports": [
+          443
+        ],
+        "source": "agent:pi"
+      }
+    ],
+    "ports": [],
+    "deny": [
+      "*.anthropic.com",
+      "*.claude.ai",
+      "*.claude.com",
+      "*.openai.com",
+      "*.chatgpt.com",
+      "*.oaiusercontent.com",
+      "*.openai.azure.com",
+      "generativelanguage.googleapis.com",
+      "aiplatform.googleapis.com",
+      "cloudcode-pa.googleapis.com",
+      "*.cursor.sh",
+      "*.cursor.com",
+      "*.cursorapi.com",
+      "*.githubcopilot.com",
+      "copilot-proxy.githubusercontent.com",
+      "models.github.ai",
+      "models.inference.ai.azure.com",
+      "*.mistral.ai",
+      "*.deepseek.com",
+      "*.x.ai",
+      "*.openrouter.ai",
+      "*.groq.com",
+      "*.together.xyz",
+      "*.together.ai",
+      "*.fireworks.ai",
+      "*.perplexity.ai",
+      "*.cohere.com",
+      "*.cohere.ai",
+      "*.moonshot.ai",
+      "*.moonshot.cn",
+      "*.z.ai",
+      "*.bigmodel.cn",
+      "dashscope.aliyuncs.com",
+      "dashscope-intl.aliyuncs.com",
+      "*.cerebras.ai",
+      "*.deepinfra.com",
+      "*.replicate.com",
+      "*.novita.ai",
+      "*.sambanova.ai",
+      "*.hyperbolic.xyz",
+      "*.minimax.io",
+      "*.minimaxi.com",
+      "api-inference.huggingface.co",
+      "router.huggingface.co"
+    ],
+    "dropped": [
+      {
+        "domain": "api.anthropic.com",
+        "source": "agent:pi",
+        "deniedBy": "*.anthropic.com"
+      }
+    ]
+  },
+  "mounts": [],
+  "packages": [],
+  "resources": {},
+  "files": [],
+  "secrets": [
+    {
+      "name": "LLM_KEY",
+      "description": "API key for Corp LLM (https://llm.corp.example/v1)"
+    }
+  ],
+  "agents": [
+    "pi",
+    "opencode"
+  ],
+  "modelProviders": [
+    {
+      "id": "corp",
+      "name": "Corp LLM",
+      "baseUrl": "https://llm.corp.example/v1",
+      "discover": "litellm",
+      "apiKeySecret": "LLM_KEY"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "sandbox": "demo",
+  "path": "/home/u/proj.agentctl/default",
+  "entries": [
+    {
+      "name": "bin.dat",
+      "type": "file",
+      "size": 13,
+      "mtime": 1797515914
+    },
+    {
+      "name": "broken",
+      "type": "link-file",
+      "size": 7,
+      "mtime": 1797515914
+    },
+    {
+      "name": "ignored",
+      "type": "dir",
+      "size": 4096,
+      "mtime": 1797515914
+    },
+    {
+      "name": "linkdir",
+      "type": "link-dir",
+      "size": 3,
+      "mtime": 1797515914
+    },
+    {
+      "name": "main.go",
+      "type": "file",
+      "size": 49,
+      "mtime": 1797515914
+    },
+    {
+      "name": "name with spaces",
+      "type": "file",
+      "size": 1,
+      "mtime": 1797515914
+    },
+    {
+      "name": "sub",
+      "type": "dir",
+      "size": 4096,
+      "mtime": 1797515914
+    },
+    {
+      "name": ".hidden",
+      "type": "file",
+      "size": 1,
+      "mtime": 1797515914
+    },
+    {
+      "name": "..odd",
+      "type": "file",
+      "size": 1,
+      "mtime": 1797515914
+    }
+  ]
+}

@@ -48,6 +48,18 @@ type Policy struct {
 	// worth being clear that it is not a security control and cannot be
 	// used as one. See docs/user/profiles-and-policies.md.
 	Packages []string `yaml:"packages"`
+	// Files are written into the sandbox user's home at first start (see
+	// GuestFile). A later layer's file replaces one at the same path.
+	Files []GuestFile `yaml:"files"`
+	// Secrets the sandbox needs and the profile can't carry, given with
+	// `agentctl secret set` (see Secret). Union on merge.
+	Secrets []Secret `yaml:"secrets"`
+	// Agents limits `create --agent` (see AgentPolicy). Narrow-only.
+	Agents AgentPolicy `yaml:"agents"`
+	// ModelProviders are model endpoints whose models agentctl writes into
+	// the harnesses' configuration (see ModelProvider). By id: a later
+	// layer's provider replaces an earlier one with the same id.
+	ModelProviders []ModelProvider `yaml:"modelProviders"`
 }
 
 type NetworkPolicy struct {
@@ -65,6 +77,15 @@ type NetworkPolicy struct {
 	// it is loaded (see ExpandAllowFile), so it's empty after loading. A
 	// relative path is relative to that profile or spec file's directory.
 	AllowFile string `yaml:"allowFile"`
+	// Deny names hosts ("api.example.com", or "*.example.com" for a
+	// domain and everything under it) that no allow entry may reach,
+	// whatever adds it: --allow is refused, and an agent's or preset's
+	// rule for one is dropped. Union on merge, so a layer can only deny
+	// more.
+	Deny []string `yaml:"deny"`
+	// DenyPresets names built-in groups of denied hosts (see DenyPreset),
+	// e.g. "cloud-ai" for an on-premise-only sandbox. Union on merge.
+	DenyPresets []string `yaml:"denyPresets"`
 	// Ports are host:guest port publishes, Docker-style.
 	Ports []PortPublish `yaml:"ports"`
 	// DNS controls name-resolution egress. The zero value allows DNS to
@@ -95,6 +116,13 @@ type DNSPolicy struct {
 type AllowRule struct {
 	Domain string `yaml:"domain"`
 	Ports  []int  `yaml:"ports"`
+	// LAN, on an exact hostname with ports, lets the sandbox reach the
+	// LAN address that name resolves to, on those ports, while deny-LAN
+	// keeps the rest of the network blocked. It is for a server on your
+	// network that must be called by name (TLS checks the name). Whoever
+	// controls the name's DNS record decides which LAN host that is, so
+	// it is opt-in per rule, never implied by a plain hostname rule.
+	LAN bool `yaml:"lan"`
 }
 
 type PortPublish struct {
@@ -152,10 +180,29 @@ type MountPolicy struct {
 	// an org profile's explicit choice. It also lets an explicit false
 	// beat a later true — see mergeMountPolicy.
 	AllowHome *bool `yaml:"allowHome"`
+	// AllowWritable permits writable mounts. Unset means allowed, which is
+	// the pre-existing behavior. An org profile sets it to false to forbid
+	// them outright: a writable mount lets the sandbox plant files that
+	// host tools later run (see docs/admin/security-model.md), and review
+	// mode doesn't need one. A pointer for the same reason as AllowHome,
+	// and merged the same way: an explicit false anywhere wins.
+	AllowWritable *bool `yaml:"allowWritable"`
+	// ProtectedPaths names project paths whose changes are never brought
+	// out of a review sandbox in bulk: each needs its own confirmation
+	// (see ProtectedPathPatterns for the syntax). Added to the built-in
+	// DefaultProtectedPaths and merged additively, so a layer can only
+	// protect more.
+	ProtectedPaths []string `yaml:"protectedPaths"`
 	// CreateMissing creates a missing host directory (mode 0700) instead
 	// of failing. Defaults to false; the built-in profiles set it, since
 	// their per-instance workspace path can't exist before first use.
 	CreateMissing bool `yaml:"createMissing"`
+}
+
+// WritableAllowed reports whether writable mounts are permitted, applying
+// the true default for an unset AllowWritable.
+func (p MountPolicy) WritableAllowed() bool {
+	return p.AllowWritable == nil || *p.AllowWritable
 }
 
 // HomeAllowed reports whether mounting $HOME itself is permitted, applying
@@ -171,16 +218,27 @@ type Console struct {
 }
 
 // AllowRules returns the complete egress allowlist: the Allow rules, then
-// those of each preset in AllowPresets. An unknown preset name adds
-// nothing (Validate reports those).
+// those of each preset in AllowPresets, less any host the policy denies
+// (see Deny). An unknown preset name adds nothing (Validate reports
+// those).
 func (n NetworkPolicy) AllowRules() []AllowRule {
 	rules := append([]AllowRule(nil), n.Allow...)
 	for _, name := range n.AllowPresets {
-		if p, ok := LookupPreset(name); ok {
-			rules = append(rules, p.Allow...)
-		}
+		rules = append(rules, n.PresetRules(name)...)
 	}
-	return rules
+	kept, _ := SplitDenied(rules, n.DeniedHosts())
+	return kept
+}
+
+// PresetRules is what preset name adds under this policy: its rules less
+// the denied hosts.
+func (n NetworkPolicy) PresetRules(name string) []AllowRule {
+	p, ok := LookupPreset(name)
+	if !ok {
+		return nil
+	}
+	kept, _ := SplitDenied(p.Allow, n.DeniedHosts())
+	return kept
 }
 
 // ToProviderNetworkPolicy converts the profile's network section into the
@@ -190,7 +248,7 @@ func (n NetworkPolicy) ToProviderNetworkPolicy() provider.NetworkPolicy {
 	rules := n.AllowRules()
 	allow := make([]provider.AllowRule, len(rules))
 	for i, a := range rules {
-		allow[i] = provider.AllowRule{Domain: a.Domain, Ports: append([]int(nil), a.Ports...)}
+		allow[i] = provider.AllowRule{Domain: a.Domain, Ports: append([]int(nil), a.Ports...), LAN: a.LAN}
 	}
 	ports := make([]provider.PortPublish, len(n.Ports))
 	for i, p := range n.Ports {

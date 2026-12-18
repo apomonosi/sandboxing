@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 )
 
@@ -43,10 +44,24 @@ func (ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte,
 
 func (ExecRunner) RunStream(ctx context.Context, name string, args []string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Stdin = stdin
+	if t, ok := stdin.(SessionTTY); ok {
+		// The backend gets the pty as its controlling terminal in a
+		// session of its own, so it gets SIGWINCH and job-control
+		// signals from that pty and not from the user's real terminal.
+		cmd.Stdin = t.File
+		cmd.SysProcAttr = sessionAttr()
+	} else {
+		cmd.Stdin = stdin
+	}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	err := cmd.Run()
+	err := cmd.Start()
+	if err == nil {
+		if t, ok := stdin.(SessionTTY); ok && t.Started != nil {
+			t.Started()
+		}
+		err = cmd.Wait()
+	}
 	if err == nil {
 		return 0, nil
 	}
@@ -55,4 +70,18 @@ func (ExecRunner) RunStream(ctx context.Context, name string, args []string, std
 		return exitErr.ExitCode(), nil
 	}
 	return -1, err
+}
+
+// SessionTTY wraps the terminal side of a pty that agentctl puts between
+// a backend and the user's terminal, to filter what the sandbox writes
+// to it (see internal/termfilter). Passed as stdin to RunStream, it makes
+// the backend a session leader with that pty as its controlling terminal.
+//
+// Started, if set, is called once the backend is running: the caller then
+// puts the user's terminal in raw mode and starts forwarding keystrokes,
+// so that nothing typed earlier (while agentctl waits for the guest) is
+// swallowed or queued for the sandbox.
+type SessionTTY struct {
+	*os.File
+	Started func()
 }

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "name": "keyed",
+  "provider": "test",
+  "image": "ubuntu",
+  "profiles": [
+    "llm"
+  ],
+  "mode": "isolated",
+  "network": {
+    "unrestricted": false,
+    "denyLAN": true,
+    "allow": [],
+    "ports": [],
+    "deny": []
+  },
+  "mounts": [],
+  "packages": [],
+  "resources": {},
+  "files": [
+    {
+      "path": ".pi/agent/models.json",
+      "mode": "0644",
+      "size": 47
+    }
+  ],
+  "secrets": [
+    {
+      "name": "LLM_KEY",
+      "description": "the model provider's API key"
+    }
+  ],
+  "modelProviders": []
+}

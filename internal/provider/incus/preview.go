@@ -2,6 +2,7 @@ package incus
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/apomonosi/sandboxing/internal/provider"
@@ -69,7 +70,7 @@ func (p *Provider) PreviewCreate(spec provider.InstanceSpec) []provider.Command 
 	if username == "" {
 		username = defaultUsername
 	}
-	cmds = append(cmds, cmd(buildExecArgs(spec.Name, bootstrapUserCommand(username), nil)))
+	cmds = append(cmds, cmd(buildExecArgs(spec.Name, bootstrapUserCommand(username, hostUID()), nil)))
 	if len(spec.Packages) > 0 {
 		cmds = append(cmds, cmd(buildExecArgs(spec.Name, detectPkgMgrCommand(), nil)))
 		cmds = append(cmds, cmd(buildExecArgs(spec.Name, installPackagesCommand("<detected>", spec.Packages), nil)))
@@ -100,6 +101,9 @@ func (p *Provider) previewNetworkPolicy(name string, policy provider.NetworkPoli
 	for _, args := range networkACLCommands(name, policy, resolved) {
 		cmds = append(cmds, cmd(args))
 	}
+	if data, err := json.Marshal(policy); err == nil {
+		cmds = append(cmds, cmd(buildSetConfigArgs(name, networkPolicyConfigKey, string(data))))
+	}
 	return cmds
 }
 
@@ -112,7 +116,11 @@ func (p *Provider) PreviewStop(name string, opts provider.StopOptions) []provide
 }
 
 func (p *Provider) PreviewDelete(name string, force bool) []provider.Command {
-	return []provider.Command{cmd(buildDeleteArgs(name, force))}
+	return []provider.Command{
+		cmd(buildDeleteArgs(name, force)),
+		cmd(buildACLDeleteArgs(name)),
+		cmd(buildACLDeleteNamedArgs(altACLName(name))),
+	}
 }
 
 // PreviewExec and PreviewShell show only the terminal command — not the
@@ -133,7 +141,7 @@ func (p *Provider) PreviewExec(ctx context.Context, name string, opts provider.E
 	if err != nil {
 		return nil, fmt.Errorf("resolving default user: %w", err)
 	}
-	return []provider.Command{cmd(buildExecArgs(name, opts.Command, u))}, nil
+	return []provider.Command{cmd(withExecOptions(buildExecArgs(name, opts.Command, u), opts.Workdir, opts.TTY))}, nil
 }
 
 func (p *Provider) PreviewShell(ctx context.Context, name string, opts provider.ShellOptions) ([]provider.Command, error) {
@@ -141,7 +149,7 @@ func (p *Provider) PreviewShell(ctx context.Context, name string, opts provider.
 	if err != nil {
 		return nil, fmt.Errorf("resolving default user: %w", err)
 	}
-	return []provider.Command{cmd(buildShellArgs(name, u))}, nil
+	return []provider.Command{cmd(withExecOptions(buildShellArgs(name, u), opts.Workdir, provider.TTYAuto))}, nil
 }
 
 func (p *Provider) PreviewView(name string, opts provider.ViewOptions) []provider.Command {

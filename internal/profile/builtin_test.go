@@ -1,6 +1,8 @@
 package profile
 
 import (
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -20,7 +22,7 @@ func loadBuiltin(t *testing.T, name string) *Profile {
 func TestBuiltinNames_Complete(t *testing.T) {
 	got := BuiltinNames()
 	sort.Strings(got)
-	want := []string{"default", "gui", "strict", "terminal"}
+	want := []string{"default", "gui"}
 	if len(got) != len(want) {
 		t.Fatalf("BuiltinNames() = %v, want %v", got, want)
 	}
@@ -86,41 +88,64 @@ func TestBuiltins_PackagesAreInTheCatalog(t *testing.T) {
 	}
 }
 
-// The two tiers are defined by what they add: terminal brings a
-// toolchain, gui brings terminal's toolchain plus a display stack.
+// default brings the toolchain review mode and agents need, git above
+// all; gui brings default's toolchain plus a display stack. Neither adds
+// hosts of its own: those come from --agent, presets and --allow.
 func TestBuiltins_TierShape(t *testing.T) {
-	plain := loadBuiltin(t, "default")
-	if len(plain.Spec.Packages) != 0 {
-		t.Errorf("default should install nothing, got %v", plain.Spec.Packages)
-	}
-	strict := loadBuiltin(t, "strict")
-	if len(strict.Spec.Packages) != 0 {
-		t.Errorf("strict should install nothing, got %v", strict.Spec.Packages)
-	}
-
-	terminal := loadBuiltin(t, "terminal")
+	def := loadBuiltin(t, "default")
 	for _, want := range []string{"git", "make", "python3"} {
-		if !contains(terminal.Spec.Packages, want) {
-			t.Errorf("terminal should install %q, got %v", want, terminal.Spec.Packages)
+		if !contains(def.Spec.Packages, want) {
+			t.Errorf("default should install %q, got %v", want, def.Spec.Packages)
 		}
 	}
-
 	gui := loadBuiltin(t, "gui")
-	for _, want := range append(terminal.Spec.Packages, "xorg", "openbox") {
+	for _, want := range append(def.Spec.Packages, "xorg", "openbox") {
 		if !contains(gui.Spec.Packages, want) {
-			t.Errorf("gui should install %q (everything terminal does, plus the X stack), got %v", want, gui.Spec.Packages)
+			t.Errorf("gui should install %q (everything default does, plus the X stack), got %v", want, gui.Spec.Packages)
+		}
+	}
+	for _, p := range []*Profile{def, gui} {
+		if len(p.Spec.Network.AllowRules()) != 0 {
+			t.Errorf("profile %q allows %v; built-ins add no hosts of their own", p.Metadata.Name, p.Spec.Network.Allow)
 		}
 	}
 }
 
 // A built-in that installs software is useless if it drops the sandbox's
-// protections to do it. denyLAN in particular must survive the tiers.
-func TestBuiltins_ToolingTiersKeepDenyLAN(t *testing.T) {
-	for _, name := range []string{"terminal", "gui"} {
+// protections to do it.
+func TestBuiltins_KeepDenyLAN(t *testing.T) {
+	for _, name := range BuiltinNames() {
 		p := loadBuiltin(t, name)
 		if !p.Spec.Network.DenyLAN {
-			t.Errorf("profile %q has denyLAN=false; a tooling tier must not relax the network policy", name)
+			t.Errorf("profile %q has denyLAN=false; a built-in must not relax the network policy", name)
 		}
+	}
+}
+
+// The retired built-ins still load, as default, with a note to show; a
+// file-based profile of the same name wins and isn't an alias.
+func TestBuiltinAliases(t *testing.T) {
+	for _, name := range []string{"terminal", "strict"} {
+		p := loadBuiltin(t, name)
+		if p.Metadata.Name != "default" {
+			t.Errorf("%s loads %q, want default", name, p.Metadata.Name)
+		}
+		if note, ok := AliasOf(name, ""); !ok || note == "" {
+			t.Errorf("AliasOf(%q) = %q, %v; want a note", name, note, ok)
+		}
+	}
+	if _, ok := AliasOf("default", ""); ok {
+		t.Error("default isn't an alias")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "terminal.yaml"), []byte("apiVersion: agentctl.dev/v1\nkind: Profile\nmetadata:\n  name: terminal\nspec: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := AliasOf("terminal", dir); ok {
+		t.Error("a file-based terminal profile is reported as the alias")
+	}
+	if p, err := LoadNamed("terminal", dir); err != nil || p.Metadata.Name != "terminal" {
+		t.Errorf("LoadNamed(terminal) with a file = %v, %v; want the file", p, err)
 	}
 }
 

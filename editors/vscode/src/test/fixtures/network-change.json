@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "name": "demo",
+  "denyLAN": true,
+  "allow": [
+    {
+      "domain": "10.1.2.3",
+      "ports": [
+        8000
+      ]
+    },
+    {
+      "domain": "llm.corp.example",
+      "ports": [
+        443
+      ],
+      "lan": true
+    },
+    {
+      "domain": "files.pythonhosted.org",
+      "ports": [
+        443
+      ]
+    }
+  ],
+  "ports": [],
+  "removed": [
+    {
+      "domain": "pypi.org",
+      "ports": [
+        443
+      ]
+    }
+  ],
+  "applied": true
+}

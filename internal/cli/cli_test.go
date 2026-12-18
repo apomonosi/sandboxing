@@ -70,10 +70,10 @@ func TestCLI_CreateStartStopDelete_HappyPath(t *testing.T) {
 func TestCLI_Start_ReportsConfinement(t *testing.T) {
 	useIsolatedConfig(t)
 	p := fake.New()
-	if _, err := execute(t, p, "create", "demo", "--image=ubuntu"); err != nil {
+	if _, err := execute(t, p, "create", "demo", "--image=ubuntu", "--mount-none"); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	out, err := execute(t, p, "start", "demo")
+	out, err := execute(t, p, "start", "demo", "--mount-none")
 	if err != nil {
 		t.Fatalf("start: %v (%s)", err, out)
 	}
@@ -123,7 +123,7 @@ func TestCLI_Start_JSONAndPreview_PrintNoConfinementLine(t *testing.T) {
 func TestCLI_CreateWithAgent_ReportsConfinement(t *testing.T) {
 	useIsolatedConfig(t)
 	p := fake.New()
-	out, err := execute(t, p, "create", "demo", "--image=ubuntu", "--agent=pi")
+	out, err := execute(t, p, "create", "demo", "--image=ubuntu", "--agent=pi", "--mount-none")
 	if err != nil {
 		t.Fatalf("create --agent=pi: %v (%s)", err, out)
 	}
@@ -278,7 +278,7 @@ func TestCLI_ProfileListAndShow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("profile list: %v", err)
 	}
-	if !strings.Contains(out, "default") || !strings.Contains(out, "strict") {
+	if !strings.Contains(out, "default") || !strings.Contains(out, "gui") {
 		t.Errorf("expected built-in profiles in list output, got %q", out)
 	}
 

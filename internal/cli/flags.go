@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/apomonosi/sandboxing/internal/profile"
 )
 
@@ -105,4 +107,47 @@ func allowFlagRules(allow, allowFiles, presets []string) ([]profile.AllowRule, [
 		}
 	}
 	return rules, presets, nil
+}
+
+// lanHostRules reads --allow-lan-host values: allow entries marked LAN
+// (see profile.AllowRule.LAN). profile.CheckLANLiterals refuses one
+// without ports or with a wildcard.
+func lanHostRules(entries []string) ([]profile.AllowRule, error) {
+	var rules []profile.AllowRule
+	for _, e := range entries {
+		rule, err := profile.ParseAllowEntry(e)
+		if err != nil {
+			return nil, fmt.Errorf("invalid --allow-lan-host %q: %w", e, err)
+		}
+		if len(rule.Ports) == 0 {
+			return nil, fmt.Errorf("--allow-lan-host %q has no port: give host:port (e.g. %s:443); a LAN host is reachable only on listed ports", e, e)
+		}
+		rule.LAN = true
+		rules = append(rules, rule)
+	}
+	return rules, nil
+}
+
+// profilesOrDefault returns names, or when it is empty the configured
+// defaultProfile, or else the built-in default: every sandbox gets a
+// profile, so the tools review mode and agents need are there without
+// anyone choosing one.
+func profilesOrDefault(cmd *cobra.Command, names []string) []string {
+	if len(names) > 0 {
+		return names
+	}
+	if def := configFromContext(cmd.Context()).DefaultProfile; def != "" {
+		return []string{def}
+	}
+	return []string{profile.DefaultName}
+}
+
+// noteProfileAliases says, on stderr, when a name given is a retired
+// built-in now resolved to its replacement.
+func noteProfileAliases(cmd *cobra.Command, names []string) {
+	for _, n := range names {
+		if note, ok := profile.AliasOf(n, profileDirFlag(cmd)); ok {
+			fmt.Fprintf(cmd.ErrOrStderr(), "agentctl: %s\n", note)
+		}
+	}
 }

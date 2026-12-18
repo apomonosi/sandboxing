@@ -53,8 +53,9 @@ func isPrivateAddr(addr string) bool {
 // the Incus side of the egress proxy's blockedReason/permitsLiteral pair
 // (internal/egress), so both backends agree: a public address is fine; a
 // private one (RFC 1918, RFC 4193) only when the rule itself is that IP
-// literal with its ports listed; link-local, loopback and unspecified
-// never — link-local is where cloud metadata services live.
+// literal with its ports listed, or an exact hostname marked LAN with its
+// ports listed (provider.AllowRule.OpensLAN); link-local, loopback and
+// unspecified never — link-local is where cloud metadata services live.
 func denyLANDropReason(rule provider.AllowRule, addr string) string {
 	if !isPrivateAddr(addr) {
 		return ""
@@ -68,7 +69,12 @@ func denyLANDropReason(rule provider.AllowRule, addr string) string {
 	case !ip.IsPrivate():
 		return "loopback or unspecified address"
 	}
+	if rule.OpensLAN() && net.ParseIP(strings.Trim(rule.Domain, "[]")) == nil {
+		return ""
+	}
 	switch literal := net.ParseIP(strings.Trim(rule.Domain, "[]")); {
+	case literal == nil && rule.LAN:
+		return "a LAN-marked hostname needs its ports listed, and can't be a wildcard"
 	case literal == nil || !literal.Equal(ip):
 		return "domain resolves to a LAN address, refused because deny-LAN is on"
 	case len(rule.Ports) == 0:
@@ -217,9 +223,12 @@ func buildShellArgs(name string, u *execUser) []string {
 // itself must run unprivileged-user-creation as root) to run
 // bootstrapUserScript (embed.go), piped over stdin rather than templated
 // into a single argument to avoid quoting hazards. username arrives as
-// sh's positional $1 via `-s --`.
-func bootstrapUserCommand(username string) []string {
-	return []string{"sh", "-s", "--", username}
+// sh's positional $1 via `-s --`; hostUID, when known, as $2.
+func bootstrapUserCommand(username, hostUID string) []string {
+	if hostUID == "" {
+		return []string{"sh", "-s", "--", username}
+	}
+	return []string{"sh", "-s", "--", username, hostUID}
 }
 
 // detectPkgMgrCommand runs detectPkgMgrScript, which prints one
@@ -440,6 +449,13 @@ func buildPortProxyDeviceArgs(instanceName, deviceName string, pp provider.PortP
 // this milestone.
 func networkACLCommands(instanceName string, policy provider.NetworkPolicy, resolvedAllowIPs map[string][]string) [][]string {
 	acl := aclName(instanceName)
+	cmds := aclRuleCommands(acl, policy, resolvedAllowIPs)
+	return append(cmds, []string{"config", "device", "override", instanceName, "eth0", "security.acls=" + acl})
+}
+
+// aclRuleCommands creates the ACL named acl and adds policy's rules to
+// it, without attaching it to anything.
+func aclRuleCommands(acl string, policy provider.NetworkPolicy, resolvedAllowIPs map[string][]string) [][]string {
 	var cmds [][]string
 
 	cmds = append(cmds, []string{"network", "acl", "create", acl})
@@ -510,8 +526,31 @@ func networkACLCommands(instanceName string, policy provider.NetworkPolicy, reso
 		}
 	}
 
-	cmds = append(cmds, []string{"config", "device", "override", instanceName, "eth0", "security.acls=" + acl})
 	return cmds
+}
+
+// altACLName is the second name an instance's ACL alternates with when
+// its policy is replaced: the new ACL is built in full under the name not
+// in use, then swapped onto the NIC, so the instance never runs with a
+// half-built ACL or none at all.
+func altACLName(instanceName string) string {
+	return aclName(instanceName) + "-b"
+}
+
+// networkPolicyConfigKey records the policy agentctl last applied, as
+// JSON, so `agentctl network` can change it (see AppliedNetworkPolicy).
+const networkPolicyConfigKey = "user.agentctl-network-policy"
+
+func buildGetNICACLArgs(instanceName string) []string {
+	return []string{"config", "device", "get", instanceName, "eth0", "security.acls"}
+}
+
+func buildSetNICACLArgs(instanceName, acl string) []string {
+	return []string{"config", "device", "set", instanceName, "eth0", "security.acls=" + acl}
+}
+
+func buildACLDeleteNamedArgs(acl string) []string {
+	return []string{"network", "acl", "delete", acl}
 }
 
 func joinPorts(ports []int) string {
@@ -523,4 +562,41 @@ func joinPorts(ports []int) string {
 		out += fmt.Sprintf("%d", p)
 	}
 	return out
+}
+
+// withExecOptions applies a command's working directory and TTY mode to
+// arguments from buildExecArgs or buildShellArgs. A Workdir replaces the
+// --cwd execUserArgs set to the user's home (or adds one, for root, whose
+// default is /root). -t/-T go before `--`, where incus reads its own
+// flags; TTYAuto adds neither, keeping Incus's own terminal detection.
+func withExecOptions(args []string, workdir string, tty provider.TTYMode) []string {
+	sep := len(args)
+	for i, a := range args {
+		if a == "--" {
+			sep = i
+			break
+		}
+	}
+	head := append([]string(nil), args[:sep]...)
+	tail := args[sep:]
+	if workdir != "" {
+		replaced := false
+		for i := 0; i+1 < len(head); i++ {
+			if head[i] == "--cwd" {
+				head[i+1] = workdir
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			head = append(head, "--cwd", workdir)
+		}
+	}
+	switch tty {
+	case provider.TTYForce:
+		head = append(head, "-t")
+	case provider.TTYDisable:
+		head = append(head, "-T")
+	}
+	return append(head, tail...)
 }

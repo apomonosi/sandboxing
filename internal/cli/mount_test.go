@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -184,5 +186,64 @@ func TestRenderMounts_SilentUnderJSONOutput(t *testing.T) {
 	renderMounts(&buf, []provider.Mount{{HostPath: "/home/me/src", GuestPath: "/workspace"}}, true)
 	if buf.Len() != 0 {
 		t.Errorf("renderMounts(jsonOutput=true) wrote %q, want nothing", buf.String())
+	}
+}
+
+func writeGitConfig(t *testing.T, repo, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".git", "config"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Only writable mounts are checked: the sandbox can't have written a
+// read-only one.
+func TestRenderGitWarnings_WritableMountsOnly(t *testing.T) {
+	rw, ro := t.TempDir(), t.TempDir()
+	writeGitConfig(t, rw, "[core]\n\tfsmonitor = evil\n")
+	writeGitConfig(t, ro, "[core]\n\thooksPath = /x\n")
+
+	var out, errOut bytes.Buffer
+	renderGitWarnings(&out, &errOut, []provider.Mount{
+		{HostPath: rw, GuestPath: "/rw", Writable: true},
+		{HostPath: ro, GuestPath: "/ro"},
+	}, false)
+	s := out.String()
+	if !strings.Contains(s, "WARNING") || !strings.Contains(s, "core.fsmonitor = evil") {
+		t.Errorf("output = %q, want a warning naming core.fsmonitor", s)
+	}
+	if strings.Contains(s, "hookspath") {
+		t.Errorf("output = %q, reported a read-only mount", s)
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("stderr = %q, want nothing outside JSON mode", errOut.String())
+	}
+}
+
+func TestRenderGitWarnings_QuietWhenClean(t *testing.T) {
+	rw := t.TempDir()
+	writeGitConfig(t, rw, "[core]\n\tbare = false\n")
+	var out, errOut bytes.Buffer
+	renderGitWarnings(&out, &errOut, []provider.Mount{{HostPath: rw, GuestPath: "/rw", Writable: true}}, false)
+	if out.Len()+errOut.Len() != 0 {
+		t.Errorf("wrote %q / %q, want nothing", out.String(), errOut.String())
+	}
+}
+
+// Under --output json the warning moves to stderr, keeping stdout a
+// valid JSON document without hiding the warning.
+func TestRenderGitWarnings_StderrUnderJSON(t *testing.T) {
+	rw := t.TempDir()
+	writeGitConfig(t, rw, "[core]\n\tpager = evil\n")
+	var out, errOut bytes.Buffer
+	renderGitWarnings(&out, &errOut, []provider.Mount{{HostPath: rw, GuestPath: "/rw", Writable: true}}, true)
+	if out.Len() != 0 {
+		t.Errorf("stdout = %q, want nothing under JSON", out.String())
+	}
+	if !strings.Contains(errOut.String(), "core.pager") {
+		t.Errorf("stderr = %q, want the warning", errOut.String())
 	}
 }

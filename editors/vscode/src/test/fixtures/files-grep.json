@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "sandbox": "demo",
+  "path": "/home/u/proj.agentctl/default",
+  "pattern": "needle",
+  "matches": [
+    {
+      "path": "main.go",
+      "line": 4,
+      "text": "\tprintln(\"needle\")"
+    },
+    {
+      "path": "ignored/needle.go",
+      "line": 1,
+      "text": "needle"
+    },
+    {
+      "path": "sub/deep.txt",
+      "line": 2,
+      "text": "Needle here"
+    }
+  ],
+  "truncated": false
+}

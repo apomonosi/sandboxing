@@ -24,6 +24,7 @@ type fakeRunner struct {
 	calls           [][]string
 	readyFailCount  int
 	readyFailAlways bool
+	templates       string // canned `create --list-templates` output
 	listJSON        string // canned `list`/`list <name>` response; defaults to one running "demo" instance with no mounts
 }
 
@@ -34,6 +35,9 @@ func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) ([]by
 			f.readyFailCount--
 		}
 		return nil, []byte("guest not reachable"), errors.New("exit status 1")
+	}
+	if len(args) == 2 && args[0] == "create" && args[1] == "--list-templates" {
+		return []byte(f.templates), nil, nil
 	}
 	if len(args) > 0 && args[0] == "list" {
 		if f.listJSON != "" {
@@ -481,4 +485,18 @@ func TestStubbedMethods_ReturnCapabilityError(t *testing.T) {
 	if _, err := p.Logs(ctx, "demo", provider.LogOptions{}); !errors.Is(err, provider.ErrNotAvailable) {
 		t.Errorf("Logs() error = %v, want ErrNotAvailable", err)
 	}
+}
+
+func TestAvailableImages_ListsTemplates(t *testing.T) {
+	fr := &fakeRunner{templates: "ubuntu-lts\ndebian-12\n\nWARN something odd\nfedora\n"}
+	p, _ := newTestProvider(t, fr, false)
+	got, err := p.AvailableImages(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"template://ubuntu-lts", "template://debian-12", "template://fedora"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("AvailableImages = %v, want %v", got, want)
+	}
+	assertLastCall(t, fr, []string{binary, "create", "--list-templates"})
 }

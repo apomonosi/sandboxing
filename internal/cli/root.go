@@ -69,12 +69,19 @@ so explicitly instead of failing with a raw error — see
 		newShellCmd(),
 		newLoginAliasCmd(),
 		newExecCmd(),
+		newTaskCmd(),
+		newChangesCmd(),
 		newViewCmd(),
 		newLogsCmd(),
 		newImageCmd(),
 		newProfileCmd(),
 		newConfigCmd(),
 		newEgressProxyCmd(),
+		newNetworkCmd(),
+		newSecretCmd(),
+		newModelsCmd(),
+		newFilesCmd(),
+		newVersionCmd(),
 	)
 	return root
 }

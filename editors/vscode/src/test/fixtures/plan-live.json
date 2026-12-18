@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "name": "live",
+  "provider": "test",
+  "image": "ubuntu",
+  "profiles": [
+    "default"
+  ],
+  "mode": "live",
+  "network": {
+    "unrestricted": false,
+    "denyLAN": true,
+    "allow": [],
+    "ports": [],
+    "deny": []
+  },
+  "mounts": [
+    {
+      "hostPath": "/tmp/T/005",
+      "guestPath": "/tmp/T/005",
+      "writable": true,
+      "review": false
+    }
+  ],
+  "packages": [
+    "git",
+    "curl",
+    "ca-certificates",
+    "openssh-client",
+    "ripgrep",
+    "jq",
+    "unzip",
+    "tar",
+    "less",
+    "vim",
+    "procps",
+    "make",
+    "gcc",
+    "python3",
+    "shellcheck"
+  ],
+  "resources": {
+    "cpuCores": 2,
+    "memory": "4GiB",
+    "diskSize": "20GiB"
+  },
+  "files": [],
+  "secrets": [],
+  "modelProviders": []
+}

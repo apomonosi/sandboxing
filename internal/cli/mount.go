@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path"
+	"slices"
 
 	"github.com/spf13/cobra"
 
+	"github.com/apomonosi/sandboxing/internal/gitcheck"
 	"github.com/apomonosi/sandboxing/internal/profile"
 	"github.com/apomonosi/sandboxing/internal/provider"
+	"github.com/apomonosi/sandboxing/internal/review"
 )
 
 // mountFlags is the shared --mount flag set. Both `create` and `start`
@@ -24,6 +28,9 @@ type mountFlags struct {
 	only     []string
 	none     bool
 	writable bool
+	// review is --mount-review: the git project mounted read-only at
+	// review.MountPoint, which puts the sandbox in review mode.
+	review string
 }
 
 func (f *mountFlags) register(cmd *cobra.Command) {
@@ -33,6 +40,8 @@ func (f *mountFlags) register(cmd *cobra.Command) {
 		"like --mount, but replaces the profile's mounts instead of adding to them (repeatable)")
 	cmd.Flags().BoolVar(&f.none, "mount-none", false, "expose no host directories at all")
 	cmd.Flags().BoolVar(&f.writable, "mount-writable", false, "make every mount writable")
+	cmd.Flags().StringVar(&f.review, "mount-review", "",
+		"review mode: mount this git project read-only; the sandbox works on its own clone, and you bring its commits out with `agentctl changes`")
 }
 
 // changed reports whether the user passed any mount flag. `start` uses
@@ -44,7 +53,7 @@ func (f *mountFlags) register(cmd *cobra.Command) {
 // an explicitly empty value is still a signal, matching how Cobra reports
 // every other flag on these commands.
 func (f *mountFlags) changed(cmd *cobra.Command) bool {
-	for _, name := range []string{"mount", "mount-only", "mount-none", "mount-writable"} {
+	for _, name := range []string{"mount", "mount-only", "mount-none", "mount-writable", "mount-review"} {
 		if cmd.Flags().Changed(name) {
 			return true
 		}
@@ -56,8 +65,11 @@ func (f *mountFlags) changed(cmd *cobra.Command) bool {
 //
 // Precedence follows Lima's: --mount-none wins outright, --mount-only
 // replaces the profile's mounts, and a plain --mount accumulates on top of
-// them (the same additive rule --allow and --port already use). Only
-// --mount-writable is applied afterwards, to whatever survived.
+// them (the same additive rule --allow and --port already use), except
+// that it replaces a profile mount at the same guest path: --mount
+// ~/project:/workspace means "this at /workspace", not a clash with the
+// default profile's workspace directory. Only --mount-writable is applied
+// afterwards, to whatever survived.
 func (f *mountFlags) apply(policy profile.Policy) (profile.Policy, error) {
 	switch {
 	case f.none:
@@ -73,13 +85,25 @@ func (f *mountFlags) apply(policy profile.Policy) (profile.Policy, error) {
 		if err != nil {
 			return policy, err
 		}
-		policy.Mounts = append(append([]profile.Mount(nil), policy.Mounts...), parsed...)
+		var kept []profile.Mount
+		for _, m := range policy.Mounts {
+			if !slices.ContainsFunc(parsed, func(p profile.Mount) bool { return path.Clean(p.GuestPath) == path.Clean(m.GuestPath) }) {
+				kept = append(kept, m)
+			}
+		}
+		policy.Mounts = append(kept, parsed...)
 	}
 
 	if f.writable {
 		for i := range policy.Mounts {
 			policy.Mounts[i].Writable = true
 		}
+	}
+	// Added after --mount-writable, which must never reach it: the review
+	// mount being read-only is the point of review mode. --mount-none
+	// doesn't remove it either: it names the other mounts.
+	if f.review != "" {
+		policy.Mounts = append(policy.Mounts, profile.Mount{HostPath: f.review, GuestPath: review.MountPoint})
 	}
 	return policy, nil
 }
@@ -140,8 +164,45 @@ func renderMounts(w io.Writer, mounts []provider.Mount, jsonOutput bool) {
 		if m.Writable {
 			access = "writable"
 		}
+		if m.GuestPath == review.MountPoint {
+			access += ", review"
+		}
 		fmt.Fprintf(w, "  %s -> %s (%s)\n", m.HostPath, m.GuestPath, access)
 	}
+}
+
+// renderGitWarnings warns about git configuration in a writable mount
+// that would make host git run a command (see internal/gitcheck): the
+// sandbox can write it, and the host runs it the next time git does,
+// often without the user typing anything (editors run `git status` on
+// their own). Read-only mounts aren't checked, since the sandbox can't
+// have written them.
+//
+// It's a warning, never a refusal: a repository can legitimately use
+// some of these (an fsmonitor daemon, a filter driver), and it's
+// reported every time so the user sees a new entry the moment it
+// appears. Under --output json it goes to errW, so stdout stays a valid
+// JSON document but the warning isn't lost.
+func renderGitWarnings(w, errW io.Writer, mounts []provider.Mount, jsonOutput bool) {
+	var findings []gitcheck.Finding
+	for _, m := range mounts {
+		if m.Writable {
+			findings = append(findings, gitcheck.Scan(m.HostPath)...)
+		}
+	}
+	if len(findings) == 0 {
+		return
+	}
+	out := w
+	if jsonOutput {
+		out = errW
+	}
+	fmt.Fprintln(out, "agentctl: WARNING a writable mount has git configuration that makes host git run commands.")
+	fmt.Fprintln(out, "  The sandbox can write these; host git (and editors that run it for you) will run them:")
+	for _, f := range findings {
+		fmt.Fprintf(out, "  %s\n", f)
+	}
+	fmt.Fprintln(out, "  Remove any you didn't add yourself. See docs/admin/security-model.md#writable-mounts-and-host-tools.")
 }
 
 // renderConfinement prints what the backend's start-time network

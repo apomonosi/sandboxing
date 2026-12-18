@@ -44,6 +44,10 @@ func policyErrors(p Policy) []error {
 	errs = append(errs, validateMounts(p.Mounts)...)
 	errs = append(errs, validateMountPolicy(p.MountPolicy)...)
 	errs = append(errs, validatePackages(p.Packages)...)
+	errs = append(errs, validateGuestFiles(p.Files)...)
+	errs = append(errs, validateSecrets(p.Secrets)...)
+	errs = append(errs, validateDeny(p.Network, p.Agents)...)
+	errs = append(errs, validateModelProviders(p.ModelProviders)...)
 	return errs
 }
 
@@ -154,6 +158,11 @@ func validateMountPolicy(p MountPolicy) []error {
 	for i, deny := range p.DenyPaths {
 		if strings.TrimSpace(deny) == "" {
 			errs = append(errs, fmt.Errorf("mountPolicy.denyPaths[%d]: must not be empty", i))
+		}
+	}
+	for i, pat := range p.ProtectedPaths {
+		if err := validateProtectedPattern(pat); err != nil {
+			errs = append(errs, fmt.Errorf("mountPolicy.protectedPaths[%d]: %w", i, err))
 		}
 	}
 	return errs

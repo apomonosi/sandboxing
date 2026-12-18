@@ -9,6 +9,7 @@ package provider
 import (
 	"context"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -120,20 +121,20 @@ type InstanceSpec struct {
 // section (internal/provider does not import internal/profile, to keep the
 // dependency direction one-way: profile -> spec/cli -> provider).
 type NetworkPolicy struct {
-	DenyLAN bool
-	Allow   []AllowRule
-	Ports   []PortPublish
+	DenyLAN bool          `json:"denyLAN"`
+	Allow   []AllowRule   `json:"allow"`
+	Ports   []PortPublish `json:"ports"`
 	// DNS controls name-resolution egress, which is infrastructure rather
 	// than part of the domain allowlist: without it the allowlist cannot
 	// work at all, since the guest has to resolve a domain before it can
 	// reach the address the allowlist permits.
-	DNS DNSPolicy
+	DNS DNSPolicy `json:"dns"`
 	// Unrestricted skips network policy enforcement entirely — no ACL is
 	// created and none is attached, so the instance keeps the backend's
 	// own default connectivity. An explicit, visible escape hatch for
 	// debugging a sandbox that has locked itself out, in the same family
 	// as --root and --allow-lan; never the default.
-	Unrestricted bool
+	Unrestricted bool `json:"unrestricted"`
 }
 
 // DNSPolicy describes how much name-resolution egress a sandbox gets.
@@ -150,22 +151,33 @@ type NetworkPolicy struct {
 type DNSPolicy struct {
 	// Servers, when non-empty, restricts DNS egress to these addresses
 	// instead of allowing it to any destination.
-	Servers []string
+	Servers []string `json:"servers,omitempty"`
 	// Disabled removes DNS egress altogether. Only useful when every
 	// destination the sandbox needs is reached through a proxy that
 	// resolves on its behalf.
-	Disabled bool
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 type AllowRule struct {
-	Domain string
-	Ports  []int
+	Domain string `json:"domain"`
+	Ports  []int  `json:"ports,omitempty"`
+	// LAN lets an exact hostname with Ports reach the LAN address it
+	// resolves to under deny-LAN, on those ports only (see
+	// profile.AllowRule.LAN). Backends ignore it on a wildcard or a rule
+	// without ports.
+	LAN bool `json:"lan,omitempty"`
+}
+
+// OpensLAN reports whether r may reach a private (not link-local) address
+// under deny-LAN on its ports: an exact hostname marked LAN, with ports.
+func (r AllowRule) OpensLAN() bool {
+	return r.LAN && len(r.Ports) > 0 && !strings.HasPrefix(r.Domain, "*.")
 }
 
 type PortPublish struct {
-	HostPort  int
-	GuestPort int
-	Protocol  string // "tcp" (default) or "udp"
+	HostPort  int    `json:"hostPort"`
+	GuestPort int    `json:"guestPort"`
+	Protocol  string `json:"protocol"` // "tcp" (default) or "udp"
 }
 
 type ResourceLimits struct {
@@ -235,12 +247,31 @@ type StopOptions struct {
 	Timeout time.Duration
 }
 
+// TTYMode says whether the guest command gets a pseudo-terminal.
+type TTYMode int
+
+const (
+	// TTYAuto lets the backend decide, as it always has: Incus allocates
+	// one when stdin and stdout are both terminals, Lima when stdout is.
+	TTYAuto TTYMode = iota
+	// TTYForce always allocates one (`exec -t`), for a full-screen
+	// program whose output isn't going straight to a terminal.
+	TTYForce
+	// TTYDisable never allocates one (`exec -T`), so stdout carries the
+	// command's bytes unchanged: what a binary stream such as a git
+	// bundle needs, since a terminal rewrites line endings.
+	TTYDisable
+)
+
 type ExecOptions struct {
 	Command []string
 	Stdin   io.Reader
 	Stdout  io.Writer
 	Stderr  io.Writer
-	TTY     bool
+	TTY     TTYMode
+	// Workdir, if set, is the absolute guest directory the command runs
+	// in. Empty keeps the backend's default (the user's home).
+	Workdir string
 	// Root, if true, runs as root instead of the instance's provisioned
 	// non-root default user — an explicit, visible opt-out (like
 	// --force-partial and --allow-lan), never removed outright.
@@ -251,6 +282,9 @@ type ShellOptions struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+	// Workdir, if set, is the absolute guest directory the shell starts
+	// in. Empty keeps the backend's default (the user's home).
+	Workdir string
 	// Root, if true, runs as root instead of the instance's provisioned
 	// non-root default user.
 	Root bool
@@ -270,4 +304,27 @@ type LogOptions struct {
 	Exec    bool
 	Since   time.Time
 	Follow  bool
+}
+
+// NetworkPolicyRecorder is implemented by providers whose
+// ApplyNetworkPolicy also records the policy it applied, and can apply a
+// new one to an instance that already has one (running or not). That is
+// what `agentctl network allow/revoke` needs: the allowlist as entered
+// (domains, not the addresses Incus resolves them to), to change and
+// apply again.
+type NetworkPolicyRecorder interface {
+	// AppliedNetworkPolicy returns the policy last applied to the
+	// instance, and false if none was recorded: an instance created
+	// before agentctl recorded policies, or with --no-network-policy.
+	AppliedNetworkPolicy(ctx context.Context, name string) (NetworkPolicy, bool, error)
+}
+
+// ImageLister is implemented by providers that can say which image
+// references they can create from right now, such as the templates the
+// installed Lima ships. `agentctl image suggest` uses it to drop
+// suggestions the installed backend doesn't have and to offer the rest.
+type ImageLister interface {
+	// AvailableImages returns image references create accepts as they
+	// are, e.g. "template://ubuntu-lts".
+	AvailableImages(ctx context.Context) ([]string, error)
 }

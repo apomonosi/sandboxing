@@ -30,10 +30,22 @@ func (previewingFake) PreviewDelete(name string, force bool) []provider.Command 
 }
 func (previewingFake) PreviewExec(ctx context.Context, name string, opts provider.ExecOptions) ([]provider.Command, error) {
 	args := append([]string{"exec", name}, rootFlagArg(opts.Root)...)
+	if opts.Workdir != "" {
+		args = append(args, "--in", opts.Workdir)
+	}
+	switch opts.TTY {
+	case provider.TTYForce:
+		args = append(args, "--pty")
+	case provider.TTYDisable:
+		args = append(args, "--no-pty")
+	}
 	return []provider.Command{{Binary: "fakectl", Args: append(append(args, "--"), opts.Command...)}}, nil
 }
 func (previewingFake) PreviewShell(ctx context.Context, name string, opts provider.ShellOptions) ([]provider.Command, error) {
 	args := append([]string{"shell", name}, rootFlagArg(opts.Root)...)
+	if opts.Workdir != "" {
+		args = append(args, "--in", opts.Workdir)
+	}
 	return []provider.Command{{Binary: "fakectl", Args: args}}, nil
 }
 

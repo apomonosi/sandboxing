@@ -76,6 +76,9 @@ func resolveOne(m Mount, instanceName, home string, homeErr error, policy MountP
 	if err != nil {
 		return provider.Mount{}, err
 	}
+	if m.Writable && !policy.WritableAllowed() {
+		return provider.Mount{}, fmt.Errorf("writable mounts are forbidden here (mountPolicy.allowWritable: false): mount it read-only, or use --mount-review to review the agent's changes instead")
+	}
 
 	// Create before canonicalizing: EvalSymlinks fails on a path that
 	// doesn't exist yet, and the built-in profiles' per-instance workspace

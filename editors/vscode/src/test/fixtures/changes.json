@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "sandbox": "demo",
+  "project": "/tmp/T/003/proj",
+  "repo": "/tmp/T/004/tmp/T/003/proj",
+  "hostBranch": "main",
+  "tasks": [
+    {
+      "name": "default",
+      "worktree": "/tmp/T/004/tmp/T/003/proj.agentctl/default",
+      "base": "eb1c3edabfb02f746d3fdcfe245b93b15912a2a6",
+      "tip": "0ef2f104f171aab53ff0bcca2a00182e93d837c6",
+      "commits": [
+        {
+          "sha": "0ef2f104f171aab53ff0bcca2a00182e93d837c6",
+          "subject": "add main"
+        }
+      ],
+      "files": [
+        {
+          "status": "A",
+          "path": ".vscode/settings.json",
+          "protected": ".vscode/"
+        },
+        {
+          "status": "A",
+          "path": "main.go"
+        }
+      ],
+      "uncommitted": [
+        {
+          "status": "??",
+          "path": "notes.txt"
+        }
+      ],
+      "hostRef": "refs/agentctl/demo/default",
+      "hostAhead": 0
+    },
+    {
+      "name": "second",
+      "worktree": "/tmp/T/004/tmp/T/003/proj.agentctl/second",
+      "base": "eb1c3edabfb02f746d3fdcfe245b93b15912a2a6",
+      "tip": "eb1c3edabfb02f746d3fdcfe245b93b15912a2a6",
+      "commits": [],
+      "files": [],
+      "uncommitted": [],
+      "hostRef": "refs/agentctl/demo/second",
+      "hostAhead": 0
+    }
+  ]
+}

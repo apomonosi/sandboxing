@@ -508,10 +508,15 @@ func TestBuildShellArgs_RootVsNonRoot(t *testing.T) {
 }
 
 func TestBootstrapUserCommand(t *testing.T) {
-	got := bootstrapUserCommand("claude")
+	got := bootstrapUserCommand("claude", "")
 	want := []string{"sh", "-s", "--", "claude"}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("bootstrapUserCommand(\"claude\") = %v, want %v", got, want)
+		t.Errorf("bootstrapUserCommand(\"claude\", \"\") = %v, want %v", got, want)
+	}
+	got = bootstrapUserCommand("claude", "1000")
+	want = []string{"sh", "-s", "--", "claude", "1000"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("bootstrapUserCommand(\"claude\", \"1000\") = %v, want %v", got, want)
 	}
 }
 
@@ -556,4 +561,78 @@ func contains(args []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestWithExecOptions(t *testing.T) {
+	nonRoot := buildExecArgs("demo", []string{"ls", "--", "x"}, testUser())
+	got := withExecOptions(nonRoot, "/src/app", provider.TTYDisable)
+	joined := strings.Join(got, " ")
+	if strings.Count(joined, "--cwd") != 1 || !strings.Contains(joined, "--cwd /src/app") {
+		t.Errorf("withExecOptions() = %v, want exactly one --cwd, set to the workdir", got)
+	}
+	if !strings.HasSuffix(joined, "-T -- ls -- x") {
+		t.Errorf("withExecOptions() = %v, want -T just before the first --, and the command untouched", got)
+	}
+
+	root := withExecOptions(buildExecArgs("demo", []string{"id"}, nil), "/srv", provider.TTYForce)
+	if want := []string{"exec", "demo", "--cwd", "/srv", "-t", "--", "id"}; !reflect.DeepEqual(root, want) {
+		t.Errorf("withExecOptions(root) = %v, want %v", root, want)
+	}
+
+	plain := buildExecArgs("demo", []string{"id"}, testUser())
+	if got := withExecOptions(plain, "", provider.TTYAuto); !reflect.DeepEqual(got, plain) {
+		t.Errorf("withExecOptions(no options) = %v, want the args unchanged %v", got, plain)
+	}
+}
+
+// A hostname marked LAN with ports keeps the LAN address it resolves to,
+// on its ports; marked without ports, as a wildcard, or resolving to
+// link-local, it is dropped like any other name.
+func TestNetworkACLCommands_DenyLANKeepsLANMarkedName(t *testing.T) {
+	policy := provider.NetworkPolicy{
+		DenyLAN: true,
+		Allow: []provider.AllowRule{
+			{Domain: "llm.corp.example", Ports: []int{443}, LAN: true},
+			{Domain: "noports.corp.example", LAN: true},
+			{Domain: "*.corp.example", Ports: []int{443}, LAN: true},
+			{Domain: "meta.corp.example", Ports: []int{80}, LAN: true},
+		},
+	}
+	resolved := map[string][]string{
+		"llm.corp.example":     {"10.40.84.117", "93.184.216.34"},
+		"noports.corp.example": {"10.40.84.118"},
+		"*.corp.example":       {"10.40.84.119"},
+		"meta.corp.example":    {"169.254.169.254"},
+	}
+	cmds := networkACLCommands("demo", policy, resolved)
+	for _, want := range []string{
+		"action=allow destination=10.40.84.117 protocol=tcp destination_port=443",
+		"action=allow destination=93.184.216.34 protocol=tcp destination_port=443",
+	} {
+		found := false
+		for _, c := range cmds {
+			if strings.HasSuffix(strings.Join(c, " "), want) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("want a rule ending %q, got %v", want, cmds)
+		}
+	}
+	for _, c := range cmds {
+		for _, dropped := range []string{"destination=10.40.84.118", "destination=10.40.84.119", "destination=169.254.169.254"} {
+			if contains(c, dropped) {
+				t.Errorf("deny-lan must not emit %s, got %v", dropped, c)
+			}
+		}
+	}
+	drops := denyLANDrops(policy, resolved)
+	if len(drops) != 3 {
+		t.Fatalf("denyLANDrops = %q, want three lines", drops)
+	}
+	for i, want := range []string{"needs its ports", "can't be a wildcard", "link-local"} {
+		if !strings.Contains(drops[i], want) {
+			t.Errorf("drop line %q, want it to mention %q", drops[i], want)
+		}
+	}
 }

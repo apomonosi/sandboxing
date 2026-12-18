@@ -30,6 +30,11 @@ spec:
                                   # cursor, gemini, opencode, pi
                                   # (`agentctl profile presets` lists them;
                                   # mirrors --allow-preset)
+    deny: [string]               # hosts never allowed, whatever adds them:
+                                  # "api.example.com" or "*.example.com"
+                                  # (the domain and every name under it)
+    denyPresets: [string]        # built-in deny groups: cloud-ai (cloud
+                                  # model APIs); see On-Premise Models
     allowFile: string            # optional; an allow file whose entries are
                                   # added to `allow` when this file is loaded
                                   # (format below; mirrors --allow-file)
@@ -54,6 +59,8 @@ spec:
     allowedRoots: [string]        # every mount must resolve under one of these
     denyPaths: [string]           # never mountable, even under an allowed root
     allowHome: bool               # default false; permits mounting $HOME itself
+    allowWritable: bool           # default true; false refuses every writable mount
+    protectedPaths: [string]      # extra paths a review never applies in bulk
     createMissing: bool           # default false; mkdir 0700 a missing hostPath
   console:
     viewer: string               # advisory: "spice" | "vnc" | "native" — the
@@ -61,7 +68,98 @@ spec:
                                   # capable of; see view-and-console.md
   packages: [string]              # tools installed into the guest during
                                    # create; see "Packages" below
+  files:                           # files put into the sandbox user's home;
+                                   # see "Files and secrets" below
+    - path: string               # relative to the home, e.g.
+                                  # .pi/agent/models.json; no "..", no
+                                  # leading / or ~, not under .agentctl
+      mode: string               # octal permissions, default "0644", at
+                                  # most "0777"
+      content: string            # written as is; at most 256 KiB
+  secrets:                         # values the sandbox needs that the
+                                   # profile must not carry (API keys)
+    - name: string               # upper-case, digits, _; e.g. LITELLM_API_KEY
+      description: string        # shown when asking for the value
+  agents:
+    allowed: [string]            # the only agents --agent accepts (pi,
+                                  # opencode, ...); unset: any
+    piPackages: [string]         # pi packages installed once pi is there:
+                                  # npm:<package>[@version] or git:<host>/<path>
+  modelProviders:                  # model endpoints the harnesses are
+                                   # configured for (agentctl models sync)
+    - id: string                 # provider name in the harnesses: a-z 0-9 - _
+      name: string               # display name; default id
+      baseUrl: string            # OpenAI-compatible root, e.g. https://x/v1
+      apiKeySecret: string       # secret holding the key; declared for you
+      discover: string           # litellm | openai | none; default openai,
+                                  # or none when models is set
+      include: [string]          # globs on discovered ids; default all
+      exclude: [string]
+      models:                    # added to, or overriding, discovered ones
+        - id: string
+          name: string
+          contextWindow: int
+          maxTokens: int
+          reasoning: bool
+          harness: {<harness>: {...}}   # merged into this model's entry
+      harness:                   # per harness (pi, opencode)
+        <harness>:
+          config: {...}          # merged into the file's top level
+          provider: {...}        # merged into the provider's entry
+          model: {...}           # merged into every model's entry
 ```
+
+See [On-Premise Models](../user/on-premise-models.md) for `agents`,
+`deny`/`denyPresets` and `modelProviders` together.
+
+## Files and secrets
+
+`files` puts configuration an agent reads into the sandbox, so that a
+shared profile can carry, say, pi's model list
+(`~/.pi/agent/models.json`). At most 64 files, each at most 256 KiB.
+
+- They are written at the sandbox's **first start** (or during `create
+  --agent`, which starts it), as the sandbox's default user, not root, into
+  that user's home. A file is only written where there's nothing yet: an
+  existing non-empty file, a link or a directory at that path is kept, and
+  so is anything the agent or you changed since. agentctl doesn't write
+  them again at later starts.
+- They land in the guest only, never on the host, so they don't widen what
+  the sandbox reaches. They can change what the agent does (which model it
+  calls, which commands its configuration runs), so `create --plan` lists
+  each one (path, mode, size) before anything is created. Review a
+  profile's `files` like code.
+- Until they're written, agentctl keeps them in a record beside its config
+  file (`sandboxes/<name>.json`, mode 0600), as neither backend keeps a
+  sandbox's profiles; `delete` removes it.
+
+`secrets` names values the sandbox needs that must not be in a profile:
+an API key, an access token. The profile carries only the name and a
+description; the value is given per sandbox with
+[`agentctl secret set`](../user/cli-reference.md#agentctl-secret), which
+writes it into the running sandbox as `~/.agentctl/secrets/<NAME>`
+(directory 0700, file 0600). Configuration reads it from there. For pi,
+whose `apiKey` runs a command given as `"!command"`:
+
+```yaml
+spec:
+  files:
+    - path: .pi/agent/models.json
+      content: |
+        {"providers": {"corp": {
+          "baseUrl": "https://llm.corp.example/v1",
+          "api": "openai-completions",
+          "apiKey": "!cat ~/.agentctl/secrets/LLM_API_KEY",
+          "models": [{"id": "some-model"}]}}}
+  secrets:
+    - name: LLM_API_KEY
+      description: Your personal key for llm.corp.example
+```
+
+Anything that runs in the sandbox, the agent included, can read a secret:
+that is what it's for. Give each sandbox a key of its own with a budget,
+that you can revoke. See the
+[security model](../admin/security-model.md#secrets-and-profile-files).
 
 ## Allow presets
 
@@ -239,7 +337,8 @@ interpreted. For each mount, in order:
 
 1. `~` and `{{.Name}}` are expanded (an unknown template field is an error,
    not an empty string).
-2. The path is made absolute and cleaned.
+2. The path is made absolute and cleaned. A writable mount is refused
+   outright when `allowWritable` is `false`.
 3. A missing directory is created with mode `0700` if `createMissing` is set,
    otherwise it is an error.
 4. The path is canonicalized with `EvalSymlinks`, and **every check below runs
@@ -264,6 +363,36 @@ interpreted. For each mount, in order:
     paths — are rejected.
 
 Errors aggregate, so one run reports every bad mount rather than one per fix.
+
+### `allowWritable`
+
+A writable mount lets the sandbox plant files your own tools will run (see
+[Writable mounts and host tools](../admin/security-model.md#writable-mounts-and-host-tools)).
+An org profile that sets `allowWritable: false` refuses every writable
+mount, from a profile's `writable: true`, `--mount …:w` or
+`--mount-writable` alike, and no later layer can turn it back on. Note that
+the built-in profiles' workspace mount is writable, so a profile that
+forbids writable mounts should also declare its own read-only `mounts`.
+
+### `protectedPaths`
+
+Paths in a project whose changes a review sandbox never applies in bulk:
+each is flagged and needs its own confirmation. These come on top of a
+built-in list of files host tools act on without being asked: `.git/`,
+`.gitattributes`, `.gitmodules`, `.githooks/`, `.husky/`,
+`.pre-commit-config.yaml`, `.github/`, `.gitlab-ci.yml`, `.vscode/`,
+`.devcontainer/`, `.idea/`, `*.code-workspace` and `.envrc`.
+
+The syntax is a small subset of gitignore's, matched case-insensitively:
+
+- a pattern without `/` (`.envrc`, `*.code-workspace`) matches that name at
+  any depth;
+- a trailing `/` (`.vscode/`) matches a directory of that name at any
+  depth, and everything in it;
+- any other `/` (`ci/*.sh`) anchors the pattern at the project root.
+
+`*` doesn't cross `/`. A pattern with a leading `/`, a `..` segment or a
+backslash is rejected when the profile loads.
 
 ## Strict decoding
 
@@ -293,9 +422,19 @@ profile with ad-hoc `create` flags:
 - `mountPolicy`: **narrow-only** — layering can tighten what is mountable but
   never loosen it. `allowedRoots` intersect (an empty override leaves the
   base's roots intact rather than clearing them), `denyPaths` union, and for
-  `allowHome` an explicit `false` anywhere in the chain wins over a later
-  `true`. This asymmetry is the point: a personal profile must not be able to
+  `allowHome` and `allowWritable` an explicit `false` anywhere in the chain
+  wins over a later `true`; `protectedPaths` union. This asymmetry is the point: a personal profile must not be able to
   unlock a directory an org profile ruled out.
+- `files`: by path; a later layer's file **replaces** an earlier one at
+  the same path, so a personal profile can override an org's model list
+- `secrets`: **union** by name; a later layer's non-empty description wins
+- `network.deny`, `network.denyPresets`: **union**; no layer can lift a
+  denial
+- `agents.allowed`: **narrow-only**: once a layer sets it, later lists
+  intersect with it
+- `agents.piPackages`: **union**
+- `modelProviders`: by `id`; a later layer's provider **replaces** an
+  earlier one
 
 ## The Spec document (`create --spec=<file>`)
 

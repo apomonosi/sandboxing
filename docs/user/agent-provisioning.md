@@ -130,11 +130,12 @@ $ agentctl exec demo -- sh -c 'curl -fsSL https://claude.ai/install.sh | bash'
 `images:ubuntu/24.04` has no `git`, no compiler, no editor — so an agent
 that can run may still be unable to do much.
 
-Install them in the same `create`, with `--package` or a profile that
-bundles them:
+The default profile installs them in the same `create`, before the
+agent (on backends that can install packages; Lima can't yet, and its
+Ubuntu images already carry `git`):
 
 ```console
-$ agentctl create demo --image=images:fedora/44 --profile=terminal --agent=claude
+$ agentctl create demo --image=images:fedora/44 --agent=claude
 ```
 
 Packages are installed **before** the agent, so an agent whose installer
@@ -145,7 +146,7 @@ way:
 $ agentctl create demo --image=images:ubuntu/24.04 --package=nodejs --package=npm --agent=gemini
 ```
 
-See [Tools in the guest](profiles-and-policies.md#tools-in-the-guest-packages-and-the-terminalgui-tiers).
+See [Tools in the guest](profiles-and-policies.md#tools-in-the-guest-packages-and-the-built-in-profiles).
 
 ### `gemini` needs Node.js already in the guest
 
@@ -176,6 +177,90 @@ extend the allowlist the same way as for a multi-provider agent, naming
 the hosts — `agentctl create demo --agent=cursor --allow=api3.cursor.sh:443`.
 (A wildcard such as `--allow='*.cursor.sh:443'` covers them all on Lima,
 but on Incus it only allows `cursor.sh` itself.)
+
+## What the agent is told about the sandbox
+
+At every start agentctl writes a short guide for the agent into the
+sandbox, so it knows where it is without you explaining it each session:
+
+- how its work gets out: in [review mode](review-mode.md), that each task
+  is a worktree on branch `agent/<task>`, that it should commit there, and
+  that you fetch, review and merge on the host, and how to start a
+  subtask of its own when part of the work belongs on a separate branch
+  and bring it back into its task afterwards;
+  in live mode, that it is editing your files directly;
+- which host folders it has, read-only or writable;
+- that the network is limited, and that it should ask you for a host
+  (naming the `agentctl network allow` command) rather than work around a
+  block; for an [on-premise sandbox](on-premise-models.md), that its code
+  must not go to cloud AI services;
+- the names of the profile's secrets (never their values), that it must
+  not print or commit them, and the configured model endpoints;
+- with [pi-subagents](#pi-packages-and-pi-subagents), how its subagents
+  fit with tasks: helpers within a task, `worktree: true` for workers that
+  write in parallel, an agentctl subtask for work you should review on its
+  own.
+
+The guide is `~/.agentctl/SANDBOX.md`. agentctl also puts it at the top of
+the global instructions file of each agent the profile allows, between
+two marker lines: `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
+`~/.gemini/GEMINI.md`, `~/.config/opencode/AGENTS.md` and
+`~/.pi/agent/AGENTS.md`. Everything outside the markers is yours and is
+kept; the block itself is rewritten at every start, so edit your own text,
+not the block. A file that is a link is left alone. Nothing is written
+into the project: the guide never shows up in a commit.
+
+The guide only explains: the limits are enforced whatever the agent makes
+of it.
+
+## pi packages and pi-subagents
+
+A profile can list [pi packages](https://pi.dev/) to install for the
+sandbox user once pi is there:
+
+```yaml
+spec:
+  agents:
+    piPackages: ["npm:pi-subagents"]
+```
+
+agentctl runs `pi install <package> --no-approve` for each, from the home
+folder, right after `create --agent=pi` installs pi, or at the next start
+if that fails. A package that fails is tried again at each start until it
+installs. Sources are `npm:<package>[@version]` or `git:<host>/<path>`:
+npm packages need `registry.npmjs.org`, which the `pi` preset (and
+`--agent=pi`) allows; a git source needs its host allowed. `create --plan`
+lists them.
+
+[pi-subagents](https://github.com/nicobailon/pi-subagents) lets pi hand
+work to child pi sessions: a scout to search, workers, reviewers, an
+oracle for a second opinion, run in parallel or in the background, which
+can ask the parent questions and be steered. They run inside the sandbox,
+as pi does, with the same files, network and model key, so the sandbox's
+limits hold for them too. With it in `piPackages`, agentctl also:
+
+- writes `~/.pi/agent/extensions/subagent/config.json` before installing
+  it, turning off the three features that reach outside the sandbox:
+  `session-sharing` (uploads a transcript to a GitHub Gist),
+  `external-machines` (runs children on other hosts) and `panes` (opens
+  terminal panes through Herdr). The network policy should refuse them
+  anyway; this keeps the agent from trying. A config that is already
+  there, from the profile's `files` or your own, is kept: if you write
+  one, keep that `disabledFeatures` line in it.
+- tells the agent, in [its guide](#what-the-agent-is-told-about-the-sandbox),
+  to use subagents for help within a task and to give workers that write
+  in parallel `worktree: true`. Their worktrees and branches stay in the
+  sandbox: only `agent/<task>` branches reach you, so what they do comes
+  out as the task's commits.
+- in VS Code, a run that waits for an answer from you raises the
+  [needs-you alert](vscode.md#what-it-does) (pi-subagents reports it as an
+  OSC 7501 status record, which agentctl reads).
+
+The `researcher` and `evidence-auditor` agents need web access through
+another package, pi-web-access, and the hosts of the search service it
+uses. The sandbox refuses those unless you allow them
+(`agentctl network allow <sandbox> <host>`): decide that per sandbox, as
+anything the agent can fetch from, it can also send to.
 
 ## What it doesn't do (yet)
 
